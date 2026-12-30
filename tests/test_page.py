@@ -242,7 +242,9 @@ def test_layouts_and_editing(page):
     expect(page.locator("#part-form [data-label='0']")).to_have_value("State border")
     redrawn(page, lambda: page.click("#lay-undo"))
     redrawn(page, lambda: page.click("#lay-reset"))
-    assert abs(legend.bounding_box()["x"] - a["x"]) < 3 and page.locator("#lay-reset").is_disabled()
+    c = legend.bounding_box()                             # back in its corner; its new words are shorter, so compare the right edge
+    assert abs(c["x"] + c["width"] - a["x"] - a["width"]) < 3 and abs(c["y"] - a["y"]) < 3
+    assert page.locator("#lay-reset").is_disabled()
     redrawn(page, lambda: page.check("input[name=orientation][value=portrait]"))
     shot(page, "10_portrait")
     assert sheet["width"] > sheet["height"]

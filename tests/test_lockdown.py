@@ -9,7 +9,10 @@ import threading
 import zipfile
 
 import geopandas as gpd
+import numpy as np
 import pytest
+import rasterio
+import rasterio.transform
 from shapely.geometry import Point
 
 from conftest import ROOT, SAMPLES
@@ -75,6 +78,67 @@ def test_disguised_files_reach_no_address(site, listener):
     site.ok(site.upload(("a.tif", vrt(f"/vsicurl/{base}/x.tif")), ("b.tif", wms.encode()), ("c.gml", wfs.encode()), ("d.gml", gml.encode()),
                         ("e.gml", ogr_vrt(f"/vsicurl/{base}/x.tif", "x"))))
     assert hits == []
+
+
+def test_disguised_files_after_a_reprojection(tmp_path):
+    """GDAL switches the VRT driver back on by itself once a map was reprojected. The files must stay shut even then."""
+    code = f"""
+import os, sys
+from webapp import jobs, lockdown
+import rasterio
+from rasterio.vrt import WarpedVRT
+with rasterio.open({DEM!r}) as r, WarpedVRT(r, crs="EPSG:3857") as w:
+    w.read(1)
+assert "VRT" in lockdown.unexpected_drivers(), "GDAL no longer does this, so this test can go"
+notes = jobs.screen_files(sys.argv[1], dict(max_mpx=200, max_features=1000))
+print(len(notes), os.listdir(sys.argv[1]))
+"""
+    for name in ("b.tif", "c.img", "d.png", "e.tif.ovr"):
+        (tmp_path / name).write_bytes(b"\n" + vrt(DEM))
+    env = {k: v for k, v in os.environ.items() if k not in ("GDAL_SKIP", "OGR_SKIP")}
+    r = subprocess.run([sys.executable, "-c", code, str(tmp_path)], cwd=ROOT, env=env, capture_output=True, text=True)
+    assert r.stdout.strip() == "4 []", r.stdout + r.stderr
+
+
+def small_tif(path, n, value):
+    with rasterio.open(path, "w", driver="GTiff", width=n, height=n, count=1, dtype="uint8", crs="EPSG:32646",
+                       transform=rasterio.transform.from_origin(5e5, 2.8e6, 1, 1)) as w:
+        w.write(np.full((1, n, n), value, "uint8"))
+    return path
+
+
+def test_pictures_borrowed_from_another_file(site, tmp_path):
+    """A TIFF may name another file as its small-scale copy: in a side file, inside itself, or in its overview file."""
+    other = small_tif(tmp_path / "other.tif", 512, 200)
+    side = f'<PAMDataset><Metadata domain="OVERVIEWS"><MDI key="OVERVIEW&#95;FILE">{other}</MDI></Metadata></PAMDataset>'.encode()
+    a, b = small_tif(tmp_path / "a.tif", 1024, 10).read_bytes(), small_tif(tmp_path / "b.tif", 1024, 10)
+    with rasterio.open(b, "r+") as r:
+        r.update_tags(ns="OVERVIEWS", OVERVIEW_FILE=str(other))
+    ovr = small_tif(tmp_path / "half.tif", 512, 11).read_bytes()
+    for files in ([("a.tif", a), ("a.tif.aux.xml", side)], [("b.tif", b.read_bytes())]):
+        j = site.ok(site.upload(*files))
+        assert j["layers"] == [] and "takes part of its picture from another file" in " ".join(j["warnings"])
+    j = site.ok(site.upload(("c.tif", a), ("c.tif.ovr", ovr), ("c.tif.ovr.aux.xml", side)))
+    assert [x["name"] for x in j["layers"]] == ["c"] and "c.tif.ovr was left out" in " ".join(j["warnings"])
+
+
+def test_mapinfo_table_that_points_at_others(site, tmp_path):
+    gdf = gpd.GeoDataFrame({"Table": ["../other/private.tab"]}, geometry=[Point(94, 25)], crs=4326)
+    gdf.to_file(tmp_path / "index.tab", driver="MapInfo File")
+    files = {f"index{e}": (tmp_path / f"index{e}").read_bytes() for e in (".tab", ".dat", ".map", ".id")}
+    assert len(site.ok(site.upload(*files.items()))["layers"]) == 1
+    files["index.tab"] += b'begin_metadata\n"\\IsSeamless" = "TRUE"\nend_metadata\n'
+    j = site.ok(site.upload(*files.items()))
+    assert j["layers"] == [] and "points at other tables" in " ".join(j["warnings"])
+
+
+def test_a_half_read_upload_is_never_opened(site):
+    """If the first look at an upload is cut short, its files were not all checked, so nothing may use them."""
+    sid = site.sample("northeast_states")
+    os.remove(os.path.join(site.server.WORKDIR, sid, "notes.json"))
+    site.server.engine._stop_worker()
+    state, error = site.wait(site.draw(sid))
+    assert state == "failed" and "not read to the end" in error
 
 
 def test_geopackage_with_a_trapdoor(site, secret, tmp_path):

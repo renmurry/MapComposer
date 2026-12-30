@@ -71,6 +71,11 @@ def screen_files(data, limits):
             if why:
                 os.remove(p)
                 notes.append(f"{f} was left out: {why}.")
+    side = [os.path.join(root, f) for root, _, files in os.walk(data) for f in files if f.lower().endswith((".ovr", ".msk", ".rrd", ".aux"))]
+    for p in find_rasters(data) + side:
+        if lockdown.borrows_pixels(p):
+            _drop(p)
+            notes.append(f"{os.path.basename(p)} was left out: it takes part of its picture from another file. Save it again as GeoTIFF.")
     for p in find_rasters(data):
         try:
             with rasterio.open(p) as r:
@@ -119,7 +124,16 @@ class Session:
         self.choices = _load(os.path.join(folder, "layers.json"), {})
         self.notes = _load(os.path.join(folder, "notes.json"), [])
 
+    def screened(self):
+        return os.path.isfile(os.path.join(self.dir, "notes.json"))
+
+    def screen(self, limits):
+        self.notes = screen_files(os.path.join(self.dir, "data"), limits)
+        _save(os.path.join(self.dir, "notes.json"), self.notes)      # written last: proof that every file was looked at
+
     def data(self, check=False):
+        if not self.screened():                       # the first reading was cut short, so nothing here is trusted
+            raise ValueError("This upload was not read to the end. Please add the files again.")
         if self.sc is None:
             links = ["/vsicurl/" + u for u in self.meta.get("links", [])]
             sc = core.open_data(os.path.join(self.dir, "data"), links, check=False)
@@ -160,12 +174,13 @@ class Session:
 
 # ------------------------------------------------------------------------------------------------ the jobs
 def job_open(s, body, limits):
-    s.notes = screen_files(os.path.join(s.dir, "data"), limits)
-    _save(os.path.join(s.dir, "notes.json"), s.notes)
+    s.screen(limits)
     return s.info()
 
 
 def job_link(s, body, limits):
+    if not s.screened():
+        s.screen(limits)
     url = body["url"]
     links = s.meta.setdefault("links", [])
     if url not in links:

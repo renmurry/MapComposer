@@ -182,8 +182,8 @@ class Engine:
         self.proc = self.conn = self.folder = None
 
     def _run(self, j):
-        if self.proc is not None and (not self.proc.is_alive() or (self.forking and self.folder != j.folder)):
-            self._stop_worker()                        # another map: start clean, so memory never adds up
+        if self.proc is not None and (not self.proc.is_alive() or self.folder != j.folder):
+            self._stop_worker()                        # another map: start clean, so nothing of the last one is left
         if self.proc is None:
             self._start_worker()
         self.folder = j.folder

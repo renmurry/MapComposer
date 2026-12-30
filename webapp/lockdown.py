@@ -71,6 +71,22 @@ _VIRTUAL = re.compile(r"\bcreate\s+virtual\s+table\b", re.I)
 _RTREE = re.compile(r"""^\s*create\s+virtual\s+table\s+(if\s+not\s+exists\s+)?("[^"]+"|\[[^\]]+\]|`[^`]+`|\w+)\s+using\s+"?rtree"?\s*\(""", re.I)
 
 
+# GDAL switches its VRT driver back on by itself once a map has been reprojected, so these are also known by their text
+_POINTERS = re.compile(rb"<\s*(VRTDataset|OGRVRTDataSource|GDALTileIndexDataset)", re.I)
+_TAB_LINKS = re.compile(rb"isseamless|create\s+view|open\s+table", re.I)
+
+
+def borrows_pixels(path):
+    """True when a raster (or its .ovr/.msk side file) names another file to take its small-scale pictures from.
+    The name can sit in a side file, inside the TIFF or in either in disguise, so GDAL itself is asked."""
+    import rasterio
+    try:
+        with rasterio.open(path) as r:
+            return bool(r.tags(ns="OVERVIEWS").get("OVERVIEW_FILE"))
+    except Exception:
+        return False                                        # not readable, so nothing can be taken from it either
+
+
 def refuse_file(path):
     """Why a file must not be opened on the website, or None when it may. Looks inside databases."""
     name = os.path.basename(path).lower()
@@ -81,9 +97,14 @@ def refuse_file(path):
         return "it is a leftover of an open database. Close QGIS, then upload the .gpkg again"
     try:
         with open(path, "rb") as f:
-            is_db = f.read(16) == b"SQLite format 3\0"
+            start = f.read(2_000_000 if ending == ".tab" else 65_536)
+            is_db = start[:16] == b"SQLite format 3\0"
     except OSError:
         return "it could not be read"
+    if _POINTERS.search(start):
+        return "it only points at other files. Upload the real data (GeoTIFF or GeoPackage is best)"
+    if ending == ".tab" and _TAB_LINKS.search(start):
+        return "it is a MapInfo table that only points at other tables. Upload those tables themselves"
     if not is_db:
         return None
     import sqlite3

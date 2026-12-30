@@ -30,7 +30,7 @@
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Add folder</span>
       <input type="file" id="pick-folder" webkitdirectory multiple hidden>
     </label>
-    <button class="tool" id="tool-link" title="Add a raster by https link">
+    <button class="tool" id="tool-link" hidden title="Add a raster by https link">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg><span>Add link</span>
     </button>
     <button class="tool" id="tool-sample" title="Load sample data">
@@ -92,7 +92,8 @@
           <button class="btn primary" id="tree-add">Add ticked files</button>
         </div>
         <ul id="files" class="files"></ul>
-        <p class="muted small">Upload limit <span id="max-mb">?</span> MB. Shapefiles need .shp, .shx, .dbf and .prj together.</p>
+        <p class="muted small">Upload limit <span id="max-mb">?</span> MB. Shapefiles need .shp, .shx, .dbf and .prj together.
+          Files are deleted from the server after about <span id="keep-hours">?</span> hours.</p>
       </section>
     </aside>
 
@@ -110,7 +111,7 @@
                 Or press <b>Sample</b> in the toolbar to try it in two clicks.</p>
             </div>
             <img id="preview" alt="Map preview" hidden>
-            <div class="busy" id="busy" hidden><span class="spinner"></span><span id="busy-text">Working…</span></div>
+            <div class="busy" id="busy" role="status" hidden><span class="spinner"></span><span id="busy-text">Working…</span></div>
           </div>
           <div id="downloads" class="downloads"></div>
         </div>
@@ -133,8 +134,12 @@
         <label>Title <input id="title" placeholder="(map type default)"></label>
         <label>Subtitle <input id="subtitle" placeholder="(map type default)"></label>
         <label>Place / map name <input id="name"></label>
-        <label>Prepared by <input id="prepared_by"></label>
+        <label>Prepared by <input id="prepared_by" placeholder="Your name or office"></label>
         <label>Data source <input id="source" placeholder="e.g. UAV survey, Dec 2026"></label>
+        <div id="pos-row" hidden>
+          <label>How positions were surveyed <select id="positioning"></select></label>
+          <label id="rmse-row" hidden>Error at control points (RMSE) <input id="rmse" placeholder="e.g. 0.04 m"></label>
+        </div>
       </section>
 
       <section>

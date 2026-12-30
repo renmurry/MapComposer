@@ -142,6 +142,8 @@ def scan(folder, extra_files=()):
                 layers = read_any(p)
             except Exception as e:
                 warns.append(f"Could not read {os.path.basename(p)}: {e}"); continue
+            if not layers:
+                warns.append(f"{os.path.basename(p)}: nothing to draw (empty, damaged, or not a supported format)")
             for lyr in layers:
                 g = guess_vector(lyr)
                 vectors.append(dict(layer=lyr, **g))

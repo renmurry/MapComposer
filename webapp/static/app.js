@@ -15,20 +15,53 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const opt = (v, label, sel) => `<option value="${esc(v)}"${sel ? " selected" : ""}>${esc(label ?? v)}</option>`;
 
 // ---------------------------------------------------------------- talking to the server
+class Replaced extends Error {}                       // a newer preview took this one's place: nothing to show
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function showError(message) { $("#error").textContent = message; $("#error").hidden = !message; }
+
+async function fetchJson(path, init) {
+  let r;
+  try { r = await fetch(path, init); } catch { throw Object.assign(new Error("No connection to the server. Check your internet and try again."), { offline: true }); }
+  const j = await r.json().catch(() => ({ error: `The server answered ${r.status}. Please try again.` }));
+  if (!r.ok) throw Object.assign(new Error(j.error || `The server answered ${r.status}. Please try again.`), { status: r.status });
+  return j;
+}
+
+async function follow(job, label) {                   // wait for a job, and say where it is in the line
+  let wait = 400, misses = 0;
+  for (;;) {
+    await sleep(wait);
+    wait = Math.min(wait * 1.3, 2500);
+    let s;
+    try { s = await fetchJson(`/api/jobs/${job}`); misses = 0; } catch (e) {
+      if ((e.offline || e.status >= 500) && ++misses < 8) continue;
+      throw e;
+    }
+    if (s.state === "done") return s.result;
+    if (s.state === "failed") throw new Error(s.error);
+    if (s.state === "replaced") throw new Replaced();
+    $("#busy-text").textContent = s.state === "queued" && s.ahead > 0
+      ? `In line: ${s.ahead} job${s.ahead > 1 ? "s" : ""} ahead of yours`
+      : s.seconds >= 5 ? `${label} ${s.seconds} s` : label;
+  }
+}
+
 async function api(path, body, isForm, label = "Working…") {
   setBusy(+1, label);
   try {
     const init = body === undefined ? {} : { method: "POST", body: isForm ? body : JSON.stringify(body),
       headers: isForm ? {} : { "Content-Type": "application/json" } };
-    const r = await fetch(path, init);
-    const j = await r.json().catch(() => ({ error: `The server answered ${r.status}.` }));
-    if (!r.ok) throw new Error(j.error || `The server answered ${r.status}.`);
-    $("#error").hidden = true;
+    let j = await fetchJson(path, init);
+    if (j.job) j = await follow(j.job, label);
+    showError("");
     return j;
   } catch (e) {
-    $("#error").textContent = e.message; $("#error").hidden = false; throw e;
+    if (!(e instanceof Replaced)) showError(e.message);
+    throw e;
   } finally { setBusy(-1); }
 }
+window.addEventListener("unhandledrejection", (e) => { if (e.reason instanceof Error) e.preventDefault(); });   // already shown in the red strip
 function setBusy(d, label) {
   S.busy += d;
   if (label) $("#busy-text").textContent = label;
@@ -50,6 +83,8 @@ async function init() {
   $("#paper").innerHTML = opt("", "(map type default)") + S.opts.papers.map((p) => opt(p, `${p}`)).join("");
   $("#png_dpi").innerHTML = [150, 200, 300].filter((d) => d <= S.opts.max_dpi).map((d) => opt(d, `${d} dpi`, d === 200)).join("");
   $("#prepared_by").value = S.opts.credit;
+  $("#positioning").innerHTML = S.opts.positioning.map((p) => opt(p.id, p.name)).join("");
+  $("#keep-hours").textContent = S.opts.keep_hours;
 }
 
 // ---------------------------------------------------------------- data in
@@ -57,9 +92,10 @@ async function upload(fileList, fromFolder) {
   const files = [...fileList];
   if (!files.length) return;
   const mb = files.reduce((a, f) => a + f.size, 0) / 1e6;
+  if (files.length > S.opts.max_files) { showError(`That is ${files.length.toLocaleString()} files; this site takes up to ${S.opts.max_files.toLocaleString()} at once. Untick some, or zip them.`); return; }
   if (mb > S.opts.max_upload_mb) {
     $("#error").textContent = `That is ${mb.toFixed(0)} MB; this site takes up to ${Math.round(S.opts.max_upload_mb)} MB at once. ` +
-      "Big rasters: make them Cloud Optimized GeoTIFFs and use Add link. Big vectors: simplify them. Or use the Windows tool, which has no limit.";
+      "Cut big files to your area or simplify them, or use the Windows tool, which has no limit.";
     $("#error").hidden = false; return;
   }
   const fd = new FormData();
@@ -101,16 +137,16 @@ function loaded(info) {
 
 // ---------------------------------------------------------------- folder tree (nothing is uploaded until "Add ticked files")
 const EXT_V = [".shp", ".gpkg", ".kml", ".kmz", ".geojson", ".json", ".geojsonl", ".topojson", ".csv", ".dxf", ".gpx", ".tab",
-  ".mif", ".gml", ".fgb", ".sqlite", ".db"];
-const EXT_R = [".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc", ".bil", ".bip", ".bsq", ".hgt", ".dem", ".ers", ".nc", ".h5",
-  ".hdf5", ".rst", ".sdat", ".grd", ".mbtiles", ".ecw"];
+  ".mif", ".gml", ".fgb"];
+const EXT_R = [".tif", ".tiff", ".img", ".jp2", ".asc", ".bil", ".bip", ".bsq", ".hgt", ".dem", ".rst", ".sdat", ".grd", ".mbtiles"];
 const EXT_SIDE = [".shx", ".dbf", ".prj", ".cpg", ".qix", ".sbn", ".sbx", ".xml", ".tfw", ".tifw", ".wld", ".pgw", ".jgw", ".ovr",
-  ".aux", ".hdr", ".sdw", ".j2w", ".rdc", ".sgrd", ".mgrd"];
+  ".aux", ".hdr", ".sdw", ".j2w", ".rdc", ".sgrd", ".mgrd", ".dat", ".map", ".id", ".ind", ".mid", ".gfs", ".xsd"];
 const T = { root: null };
 const low = (n) => n.toLowerCase();
 const ext = (n) => { const m = low(n).match(/(\.aux\.xml|\.shp\.xml|\.[a-z0-9]+)$/); return m ? m[1] : ""; };
 function fileKind(name) {
   const e = ext(name);
+  if (S.opts?.refused.includes(e)) return "other";
   if (EXT_V.includes(e)) return "vector";
   if (EXT_R.includes(e)) return "raster";
   if (e === ".zip") return "zip";
@@ -325,8 +361,10 @@ function renderLayerForm() {
 }
 
 async function change(L) {
+  const sid = S.sid;
   const info = await api(`/api/sessions/${S.sid}/check`, { layers: [L] }, false, "Checking…");
-  info.session = S.sid; S.info = info;
+  if (sid !== S.sid) return;
+  S.info = info;
   fillTemplates(); renderAll(); later(50);
 }
 $("#tool-check").onclick = async () => { S.info = await api(`/api/sessions/${S.sid}/check`, { layers: [] }, false, "Checking…"); renderAll(); };
@@ -357,15 +395,17 @@ function fillTemplates() {
 }
 function templateHints() {
   const t = S.opts.templates.find((x) => x.id === $("#template").value);
+  $("#pos-row").hidden = !t?.positioning;
+  $("#rmse-row").hidden = $("#positioning").value !== "gcp";
   if (t) { $("#title").placeholder = t.title; $("#subtitle").placeholder = t.subtitle || "(none)"; }
 }
-["#template", "#theme", "#paper", "#layer_order", "#png_dpi"].forEach((s) => $(s).addEventListener("change", () => { templateHints(); later(); }));
-["#title", "#subtitle", "#name", "#prepared_by", "#source", "#scale"].forEach((s) => $(s).addEventListener("change", () => later()));
+["#template", "#theme", "#paper", "#layer_order", "#png_dpi", "#positioning"].forEach((s) => $(s).addEventListener("change", () => { templateHints(); later(); }));
+["#title", "#subtitle", "#name", "#prepared_by", "#source", "#scale", "#rmse"].forEach((s) => $(s).addEventListener("change", () => later()));
 $$('input[name="orientation"]').forEach((r) => r.onchange = () => later());
 
 function mapChoices() {
   const m = {};
-  ["template", "theme", "title", "name", "prepared_by", "source", "paper", "scale", "layer_order", "png_dpi"].forEach((k) => m[k] = $("#" + k).value);
+  ["template", "theme", "title", "name", "prepared_by", "source", "paper", "scale", "layer_order", "png_dpi", "positioning", "rmse"].forEach((k) => m[k] = $("#" + k).value);
   m.subtitle = $("#subtitle").value || null;
   m.orientation = $('input[name="orientation"]:checked').value;
   return m;
@@ -376,8 +416,9 @@ const orderChoices = () => S.order.map((id, i) => ({ id, order: i }));
 function later(ms = 500) { clearTimeout(S.timer); if (S.sid && S.info?.layers.length) S.timer = setTimeout(preview, ms); }
 
 async function preview() {
-  const r = await api(`/api/sessions/${S.sid}/preview`, { layers: orderChoices(), map: mapChoices() }, false, "Drawing the map…");
-  show(r, false);
+  const sid = S.sid;
+  const r = await api(`/api/sessions/${sid}/preview`, { layers: orderChoices(), map: mapChoices() }, false, "Drawing the map…");
+  if (sid === S.sid) show(r, false);                   // other data may have been loaded meanwhile
 }
 async function exportMap() {
   const r = await api(`/api/sessions/${S.sid}/export`, { layers: orderChoices(), map: mapChoices() }, false, "Making the PDF and PNG…");

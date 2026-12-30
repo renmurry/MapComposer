@@ -38,7 +38,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
       - run: python MapComposer.py --selftest selftest.txt || (cat selftest.txt && exit 1)
-      - run: node --check webapp/static/app.js
+      - run: node --check webapp/static/app.js && node --check webapp/static/layout.js
 
   small-server:
     name: Website in 512 MB, like the free host

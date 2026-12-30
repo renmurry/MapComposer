@@ -1,6 +1,8 @@
 """The website's API, through Flask's test client."""
 import io
 import os
+import shutil
+import subprocess
 import zipfile
 
 import pytest
@@ -178,3 +180,28 @@ def test_every_session_name_works(site, monkeypatch):
         monkeypatch.setattr(site.server.secrets, "token_urlsafe", lambda n, c=start: c + "x" * 23)
         sid, d = site.server._new_session("x")
         assert site.server._session(sid) == d and sid in [s for _, s, _ in site.server._sessions()]
+
+
+def test_layouts_and_edits_through_the_site(site):
+    o = site.c.get("/api/options").get_json()
+    assert len(o["layouts"]) == 10 and o["default_layout"] == "side_panel"
+    j = site.ok(site.c.post("/api/sessions/sample/northeast_states"))
+    assert j["suggested_layouts"][0]["id"] in {x["id"] for x in o["layouts"]}
+    m = dict(layout="atlas_plate", theme="", paper="A4", png_dpi=72,
+             edits={"legend": {"heading": "Key", "x": 0.7, "y": 0.6, "w": 0.2, "h": 0.2}, "north": {"hidden": True}, "junk": 4})
+    p = site.ok(site.draw(j["session"], **m))
+    e = site.ok(site.draw(j["session"], "export", **m))
+    assert p["elements"] == e["elements"] and p["theme"] == "atlas"
+    parts = {x["id"]: x for x in p["elements"]}
+    assert parts["legend"]["box"] == [0.7, 0.6, 0.2, 0.2] and parts["legend"]["heading"] == "Key" and not parts["north"]["shown"]
+    state, why = site.wait(site.draw(j["session"], layout="wizard"))
+    assert state == "failed" and "Unknown layout" in why
+    r = site.draw(j["session"], layout="poster", edits=[1])
+    assert r.status_code == 400 and "changes to the layout" in r.get_json()["error"]
+
+
+def test_editor_arithmetic():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is not installed")
+    subprocess.run([node, os.path.join(os.path.dirname(__file__), "test_editor.js")], check=True)

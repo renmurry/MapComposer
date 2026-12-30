@@ -79,12 +79,13 @@ async function init() {
   $("#sample").innerHTML = S.opts.samples.map((s) => opt(s, s.replace(/_/g, " "))).join("");
   $("#tool-sample").hidden = !S.opts.samples.length;
   $("#tool-link").hidden = !S.opts.links_allowed;
-  $("#theme").innerHTML = S.opts.themes.map((t) => opt(t.id, t.name)).join("");
+  $("#theme").innerHTML = opt("", "The layout's own") + S.opts.themes.map((t) => opt(t.id, t.name)).join("");
   $("#paper").innerHTML = opt("", "(map type default)") + S.opts.papers.map((p) => opt(p, `${p}`)).join("");
   $("#png_dpi").innerHTML = [150, 200, 300].filter((d) => d <= S.opts.max_dpi).map((d) => opt(d, `${d} dpi`, d === 200)).join("");
   $("#prepared_by").value = S.opts.credit;
   $("#positioning").innerHTML = S.opts.positioning.map((p) => opt(p.id, p.name)).join("");
   $("#keep-hours").textContent = S.opts.keep_hours;
+  layoutInit();
 }
 
 // ---------------------------------------------------------------- data in
@@ -130,7 +131,7 @@ function loaded(info) {
   $("#name").value = info.name;
   $("#doc-state").textContent = `${info.name} · not saved yet`;
   $("#downloads").innerHTML = "";
-  fillTemplates(); renderAll();
+  layoutNewData(); fillTemplates(); renderAll();
   enable(info.layers.length > 0);
   if (info.layers.length) preview();
 }
@@ -401,12 +402,14 @@ function templateHints() {
 }
 ["#template", "#theme", "#paper", "#layer_order", "#png_dpi", "#positioning"].forEach((s) => $(s).addEventListener("change", () => { templateHints(); later(); }));
 ["#title", "#subtitle", "#name", "#prepared_by", "#source", "#scale", "#rmse"].forEach((s) => $(s).addEventListener("change", () => later()));
-$$('input[name="orientation"]').forEach((r) => r.onchange = () => later());
+$$('input[name="orientation"]').forEach((r) => r.onchange = () => { drawGallery(); later(); });
+$("#template").addEventListener("change", () => drawGallery());
 
 function mapChoices() {
   const m = {};
   ["template", "theme", "title", "name", "prepared_by", "source", "paper", "scale", "layer_order", "png_dpi", "positioning", "rmse"].forEach((k) => m[k] = $("#" + k).value);
   m.subtitle = $("#subtitle").value || null;
+  m.layout = L.id; m.edits = currentEdits();
   m.orientation = $('input[name="orientation"]:checked').value;
   return m;
 }
@@ -416,6 +419,12 @@ const orderChoices = () => S.order.map((id, i) => ({ id, order: i }));
 function later(ms = 500) { clearTimeout(S.timer); if (S.sid && S.info?.layers.length) S.timer = setTimeout(preview, ms); }
 
 async function preview() {
+  if (S.drawing) { S.again = true; return; }           // one drawing at a time; the newest choices are drawn right after
+  S.drawing = true;
+  try { await drawPreview(); } catch (e) { /* the message is already on screen */ } finally { S.drawing = false; $("#sheet").classList.remove("soft"); }
+  if (S.again) { S.again = false; preview(); }
+}
+async function drawPreview() {
   const sid = S.sid;
   const r = await api(`/api/sessions/${sid}/preview`, { layers: orderChoices(), map: mapChoices() }, false, "Drawing the map…");
   if (sid === S.sid) show(r, false);                   // other data may have been loaded meanwhile
@@ -430,6 +439,8 @@ function show(r, exported) {
   if (png) {
     $("#preview").src = png.url + "?t=" + Date.now();
     $("#preview").hidden = false; $("#welcome").hidden = true; $("#sheet").classList.remove("empty");
+    $("#edit-bar").hidden = false;
+    layoutShow(r.elements, $("#preview").src);
   }
   $("#downloads").innerHTML = exported
     ? r.files.map((f) => `<a class="btn primary" href="${f.url}?download=1">Download ${f.kind}</a>`).join("")

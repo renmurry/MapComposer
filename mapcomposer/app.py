@@ -22,6 +22,7 @@ from .place import PlaceIndex
 from .paths import ensure_user_copies, user_dir
 from .batch import run_batch, plan, safe_name
 from .styles import load_themes
+from .layouts import LAYOUTS
 from .quality import check_scan, report_text
 
 CLASSIFY = [("Auto", "auto"), ("Categories", "categories"), ("Natural breaks", "jenks"), ("Quantile", "quantile"),
@@ -60,10 +61,10 @@ class PreviewDialog(QDialog):
 
 
 class GalleryDialog(QDialog):
-    """Side-by-side previews of one map in every theme; pick one."""
-    def __init__(self, previews, parent=None):
+    """Side-by-side previews of one map in every theme or layout; pick one."""
+    def __init__(self, previews, parent=None, what="themes"):
         super().__init__(parent)
-        self.setWindowTitle("Compare themes - click 'Use this' under the one you want")
+        self.setWindowTitle(f"Compare {what} - click 'Use ...' under the one you want")
         self.resize(1500, 950)
         self.chosen = None
         outer = QVBoxLayout(self); sa = QScrollArea(); sa.setWidgetResizable(True); outer.addWidget(sa)
@@ -116,13 +117,14 @@ class MainWindow(QMainWindow):
         btns = QHBoxLayout()
         self.btn_preview = QPushButton("Preview"); self.btn_preview.clicked.connect(self.preview)
         self.btn_compare = QPushButton("Compare themes"); self.btn_compare.clicked.connect(self.compare_themes)
+        self.btn_layouts = QPushButton("Compare layouts"); self.btn_layouts.clicked.connect(self.compare_layouts)
         self.btn_go = QPushButton("Generate map"); self.btn_go.clicked.connect(self.generate)
         self.btn_go.setStyleSheet("font-weight:bold; padding:6px 18px;")
         self.btn_stop = QPushButton("Stop batch"); self.btn_stop.clicked.connect(self._stop); self.btn_stop.setEnabled(False)
         self.btn_open = QPushButton("Open output folder"); self.btn_open.clicked.connect(self.open_output)
         self.btn_tpl = QPushButton("Edit templates / styles..."); self.btn_tpl.clicked.connect(self.open_templates)
         self.progress = QProgressBar(); self.progress.setRange(0, 0); self.progress.setVisible(False); self.progress.setMaximumWidth(180)
-        for b in (self.btn_preview, self.btn_compare, self.btn_go, self.btn_stop, self.btn_open, self.btn_tpl):
+        for b in (self.btn_preview, self.btn_layouts, self.btn_compare, self.btn_go, self.btn_stop, self.btn_open, self.btn_tpl):
             btns.addWidget(b)
         btns.addWidget(self.progress); btns.addStretch(1)
         root.addLayout(btns)
@@ -242,6 +244,11 @@ class MainWindow(QMainWindow):
         for tid, t in load_themes().items():
             self.theme_combo.addItem(t.get("name", tid), tid)
         self.all_themes = QCheckBox("Also export every theme (one file each)")
+        self.layout_combo = QComboBox(); self.layout_combo.addItem("Original panel", "")
+        for lid, d in LAYOUTS.items():
+            self.layout_combo.addItem(d["name"], lid)
+            self.layout_combo.setItemData(self.layout_combo.count() - 1, d["about"], Qt.ToolTipRole)
+        f2.addRow("Layout:", self.layout_combo)
         f2.addRow("Theme:", self.theme_combo); f2.addRow(self.all_themes)
         f2.addRow("Paper:", self.paper_combo); f2.addRow("Orientation:", self.orient_combo); f2.addRow("Scale:", self.scale_combo)
         f2.addRow(self.sides_check); f2.addRow(self.str_check, self.str_tol); f2.addRow(self.cont_check, self.cont_iv)
@@ -276,6 +283,7 @@ class MainWindow(QMainWindow):
         self.ref_edit.setText(s.value("ref_folder", ""))
         i = self.theme_combo.findData(s.value("theme", "classic")); self.theme_combo.setCurrentIndex(max(0, i))
         self.all_themes.setChecked(b("all_themes", False))
+        self.layout_combo.setCurrentIndex(max(0, self.layout_combo.findData(s.value("layout", ""))))
         if self.ref_edit.text():
             self._load_ref(self.ref_edit.text())
 
@@ -289,7 +297,7 @@ class MainWindow(QMainWindow):
                      ("png", self.png_check.isChecked()), ("dpi", self.dpi_spin.value()),
                      ("last_folder", self.folder_edit.text()), ("last_parent", self.parent_edit.text()),
                      ("ref_folder", self.ref_edit.text()), ("theme", self.theme_combo.currentData()),
-                     ("all_themes", self.all_themes.isChecked())):
+                     ("all_themes", self.all_themes.isChecked()), ("layout", self.layout_combo.currentData())):
             s.setValue(k, v)
 
     def closeEvent(self, ev):
@@ -541,7 +549,7 @@ class MainWindow(QMainWindow):
                      rmse=self.rmse_edit.text().strip(), prepared_by=self.prep_edit.text().strip(),
                      disclaimer=self.disc_edit.text().strip() if self.disc_check.isChecked() else "")
         return Job(template=self._template(), rasters=[], vectors=[], out_base="", texts=texts,
-                   theme=self.theme_combo.currentData() or "classic",
+                   theme=self.theme_combo.currentData() or "classic", layout=self.layout_combo.currentData() or "",
                    layer_order="table" if self.order_check.isChecked() else "role",
                    paper=self.paper_combo.currentText(), orientation=orient, scale=scale,
                    side_lengths=self.sides_check.isChecked(), straighten=self.str_check.isChecked(),
@@ -601,6 +609,29 @@ class MainWindow(QMainWindow):
             if dlg.exec() and dlg.chosen:
                 self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(dlg.chosen)))
                 self.log(f"Theme set to {self.theme_combo.currentText()}")
+        self._start(work, done)
+
+    def compare_layouts(self):
+        """The current map in all ten layouts, each in its own colours; picking one sets the layout and those colours."""
+        try:
+            job = self._single_job()
+        except Exception as e:
+            QMessageBox.warning(self, "MapComposer", str(e)); return
+        self.log(f"Rendering {len(LAYOUTS)} layout previews...")
+
+        def work(log, stop):
+            out = []
+            for lid, d in LAYOUTS.items():
+                j = replace(job, layout=lid, theme=d["theme"], out_base=os.path.join(tempfile.gettempdir(), f"mapcomposer_{lid}"))
+                out.append((lid, d["name"], compose(j, preview=True, log=lambda m: None)["outputs"][0]))
+            return out
+
+        def done(previews):
+            dlg = GalleryDialog(previews, self, "layouts")
+            if dlg.exec() and dlg.chosen:
+                self.layout_combo.setCurrentIndex(max(0, self.layout_combo.findData(dlg.chosen)))
+                self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(LAYOUTS[dlg.chosen]["theme"])))
+                self.log(f"Layout set to {self.layout_combo.currentText()}, theme {self.theme_combo.currentText()}")
         self._start(work, done)
 
     def generate(self):

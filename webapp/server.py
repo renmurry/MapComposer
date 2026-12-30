@@ -299,6 +299,9 @@ def _map_settings(body):
             raise UserError("Scale must look like 1:5000, or be left on Auto.")
         scale = _number(raw, "Scale", 1, choices.MAX_SCALE)
     paper = txt("paper", 4) or ""
+    layout, edits = txt("layout", 40) or "", m.get("edits") or {}
+    if not isinstance(edits, dict):
+        raise UserError("The changes to the layout could not be understood. Reload the page and try again.")
     if PAPERS and paper not in PAPERS:
         if paper:
             raise UserError(f"This site makes {' and '.join(PAPERS)} maps. Bigger sheets: use the Windows tool.")
@@ -307,7 +310,8 @@ def _map_settings(body):
     if positioning not in choices.POSITIONING:
         raise UserError("Choose how the positions were surveyed from the list.")
     return dict(
-        template=txt("template", 60) or "", theme=txt("theme", 40) or "classic", title=txt("title") or "",
+        template=txt("template", 60) or "", layout=layout, edits=edits,
+        theme=txt("theme", 40) or ("" if layout else "classic"), title=txt("title") or "",
         subtitle=txt("subtitle"), name=txt("name") or "", prepared_by=txt("prepared_by") or "",
         source=txt("source") or "", date=txt("date", 40) or "", disclaimer=txt("disclaimer", 400) or "",
         positioning=positioning, rmse=txt("rmse", 40) or "",

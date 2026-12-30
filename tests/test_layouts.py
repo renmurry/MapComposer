@@ -160,6 +160,21 @@ def test_a_hidden_part_can_come_back(tmp_path):
         assert set(off) <= back, lid
 
 
+@pytest.mark.parametrize("lid", IDS)
+def test_frame_and_grid_make_room(lid, tmp_path, monkeypatch):
+    for ori, W, H in (("landscape", 420, 297), ("portrait", 297, 420)):
+        texts = []
+        with monkeypatch.context() as m:
+            r = draw(os.path.join(SAMPLES, "northeast_states"), tmp_path / ori, m, texts, layout=lid, orientation=ori,
+                     edits={"page": {"frame": "ornate"}, "map": {"grid": True}})
+        check(r, texts)
+        if layouts.LAYOUTS[lid]["id"] != "atlas_plate":                               # that one is drawn for this frame
+            for e in r["elements"]:
+                if e["shown"]:
+                    x, y, w, h = e["box"]
+                    assert min(x * W, y * H, (1 - x - w) * W, (1 - y - h) * H) > 12.4, e["id"]
+
+
 def test_edits_are_cleaned():
     c = layouts.clean_edits({"title": {"x": 0.9, "y": -3, "w": 0.4, "h": 0.1, "size": 99, "color": "red;}", "font": "Comic"},
                              "legend": {"x": 0.1, "w": 0.2}, "wizard": {"x": 1}, "page": {"frame": "ornate", "bg": "#FFFFFF"},

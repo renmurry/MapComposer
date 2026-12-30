@@ -92,3 +92,19 @@ def test_batch(window, tmp_path):
     w.dpi_spin.setValue(100)
     w.generate(); w.finish(200)
     assert "2 map(s) made, 0 skipped or failed" in w.logbox.toPlainText()
+
+
+def test_layouts(window, tmp_path, monkeypatch):
+    from mapcomposer import app as desktop
+    w = window
+    data = tmp_path / "northeast_states"
+    shutil.copytree(os.path.join(SAMPLES, "northeast_states"), data)
+    w.folder_edit.setText(str(data))
+    w.do_scan()
+    assert w.layout_combo.count() == 11 and w.layout_combo.currentData() == ""        # as before, until one is chosen
+    monkeypatch.setattr(desktop.GalleryDialog, "exec", lambda self: setattr(self, "chosen", "atlas_plate") or 1)
+    w.compare_layouts(); w.finish()
+    assert w.layout_combo.currentText() == "Atlas plate" and w.theme_combo.currentData() == "atlas"
+    w.dpi_spin.setValue(100); w.paper_combo.setCurrentText("A4")
+    w.generate(); w.finish()
+    assert len([f for f in os.listdir(data) if f.endswith((".pdf", ".png"))]) == 2, w.logbox.toPlainText()

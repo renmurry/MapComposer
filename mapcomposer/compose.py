@@ -1313,10 +1313,10 @@ def _locator_into(ctx, iax):
         iax.set_xlim(min(b[0], ext[0]), max(b[2], ext[1])); iax.set_ylim(min(b[1], ext[2]), max(b[3], ext[3]))
     if ctx["aoi"] is not None:
         a = ctx["aoi"]
-        big = a.area > 0.08 * abs(np.diff(iax.get_xlim())[0] * np.diff(iax.get_ylim())[0])   # a large area: tint, not a red blot
+        big = "plan" in ctx and a.area > 0.08 * abs(np.diff(iax.get_xlim())[0] * np.diff(iax.get_ylim())[0])   # a large area: tint, not a red blot
         for poly in (a.geoms if hasattr(a, "geoms") else [a]):
             xs, ys = poly.exterior.xy
-            iax.add_patch(MPoly(np.c_[xs, ys], closed=True, fc=(*to_rgb(bc), 0.18 if big else 0.85), ec=bc, lw=1 * S, zorder=9))
+            iax.add_patch(MPoly(np.c_[xs, ys], closed=True, fc=(*to_rgb(bc), 0.18 if big else 0.85), ec=(*to_rgb(bc), 0.85), lw=1 * S, zorder=9))
     iax.add_patch(rect)
     iax.set_xlabel(""); iax.set_ylabel("")
 

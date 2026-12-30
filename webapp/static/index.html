@@ -103,6 +103,12 @@
       <div class="canvas-body">
         <div class="ruler-left" aria-hidden="true"></div>
         <div class="stage" id="stage">
+          <div class="edit-bar" id="edit-bar" hidden>
+            <button class="btn" id="lay-undo" disabled title="Ctrl+Z"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg>Undo</button>
+            <button class="btn" id="lay-redo" disabled title="Ctrl+Y"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg>Redo</button>
+            <button class="btn" id="lay-reset" disabled title="Puts every part back where the layout had it. Your words are kept.">Back to original layout</button>
+            <span class="muted small">Click a part to change it. Drag to move, pull a corner to resize.</span>
+          </div>
           <div class="sheet empty" id="sheet">
             <div class="welcome" id="welcome">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg>
@@ -111,6 +117,7 @@
                 Or press <b>Sample</b> in the toolbar to try it in two clicks.</p>
             </div>
             <img id="preview" alt="Map preview" hidden>
+            <div id="parts" class="parts"></div>
             <div class="busy" id="busy" role="status" hidden><span class="spinner"></span><span id="busy-text">Working…</span></div>
           </div>
           <div id="downloads" class="downloads"></div>
@@ -127,10 +134,22 @@
         <div id="layer-form"></div>
       </section>
 
+      <section id="part-props" hidden>
+        <h3 id="part-title">Part</h3>
+        <div id="part-form" class="part-form"></div>
+      </section>
+
+      <section>
+        <h3>Layout</h3>
+        <div id="layouts" class="layouts" role="group" aria-label="Layouts"></div>
+        <p id="lay-about" class="small muted"></p>
+        <details id="parts-box" open><summary>Parts on the sheet</summary><ul id="part-list" class="part-list"></ul></details>
+      </section>
+
       <section>
         <h3>Content</h3>
         <label>Map type <select id="template"></select></label>
-        <label>Style <select id="theme"></select></label>
+        <label>Colours and font <select id="theme"></select></label>
         <label>Title <input id="title" placeholder="(map type default)"></label>
         <label>Subtitle <input id="subtitle" placeholder="(map type default)"></label>
         <label>Place / map name <input id="name"></label>
@@ -176,6 +195,7 @@
     <span>Nagaland GIS &amp; Remote Sensing Centre, Kohima · MapComposer <span id="version"></span></span>
   </footer>
 </div>
+<script src="/static/layout.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -69,6 +69,13 @@ def run(report_path=None):
                             write_pdf=False), log=lambda m: None)
             lines.append(f"theme {tid}: {os.path.getsize(r['outputs'][0])} bytes")
             good += os.path.getsize(r["outputs"][0]) > 5000
+        from .layouts import LAYOUTS
+        for lid, lay in LAYOUTS.items():
+            r = compose(Job(template=next(t for t in T if t["id"] == "site_plan"), rasters=s["rasters"], vectors=s["vectors"],
+                            out_base=os.path.join(d, "layout_" + lid), texts={"name": "x"}, layout=lid, theme=lay["theme"],
+                            png_dpi=60, write_pdf=False), log=lambda m: None)
+            lines.append(f"layout {lid}: {os.path.getsize(r['outputs'][0])} bytes, {len(r['elements'])} parts")
+            good += os.path.getsize(r["outputs"][0]) > 5000 and len(r["elements"]) > 5
         gp = os.path.join(d, "grad"); os.makedirs(gp)
         gpd.GeoDataFrame({"Ward": [f"W{i}" for i in range(12)], "Pop": [float(i * i) for i in range(12)]},
                          geometry=[box(x0 + i * 10, y0 - 40, x0 + i * 10 + 9, y0 - 10) for i in range(12)], crs=U).to_file(os.path.join(gp, "wards.shp"))
@@ -113,7 +120,7 @@ def run(report_path=None):
         light = for_display(heavy, box(x0, y0 - 1000, x0 + 1000, y0), tol=0.5)
         big_ok = is_cog_like(cog) and len(light.geometry.iloc[0].exterior.coords) < 10000
         lines.append(f"large files: cog={is_cog_like(cog)}, heavy layer simplified for drawing={big_ok}")
-        ok = (good == len(T) + len(_lt()) + 1 and abs(area - 400.0) < 0.01 and len(T) >= 5 and core_ok and big_ok)
+        ok = (good == len(T) + len(_lt()) + len(LAYOUTS) + 1 and abs(area - 400.0) < 0.01 and len(T) >= 5 and core_ok and big_ok)
     except Exception:
         lines.append(traceback.format_exc())
     lines.append("SELFTEST " + ("PASSED" if ok else "FAILED"))

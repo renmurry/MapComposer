@@ -186,3 +186,63 @@ def test_layout_fits(page, width, height):
     for b in ("#tool-sample", "#tool-check", "#tool-preview", "#tool-export"):
         page.locator(b).scroll_into_view_if_needed()
         page.locator(b).click(trial=True, timeout=5000)      # fails when something lies on top of it
+
+
+def redrawn(p, do):
+    """Do something that changes the map and wait for the new drawing."""
+    old = p.locator("#preview").get_attribute("src")
+    do()
+    expect(p.locator("#preview")).not_to_have_attribute("src", old, timeout=WAIT)
+    drawn(p)
+
+
+def test_layouts_and_editing(page):
+    page.click("#tool-sample")
+    page.select_option("#sample", "northeast_states")
+    page.click("#load-sample")
+    drawn(page)
+    expect(page.locator("#layouts .lay")).to_have_count(10)
+    redrawn(page, lambda: page.click("[data-lay=big_title]"))
+    shot(page, "7_layouts")
+    legend = page.locator("[data-part=legend]")
+    a, sheet = legend.bounding_box(), page.locator("#sheet").bounding_box()
+
+    def drag():
+        page.mouse.move(a["x"] + a["width"] / 2, a["y"] + a["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(a["x"] - 60, a["y"] - 50, steps=6)
+        shot(page, "8_dragging")
+        page.mouse.up()
+    redrawn(page, drag)
+    b = legend.bounding_box()
+    assert a["x"] - b["x"] > 50 and a["y"] - b["y"] > 30
+    expect(page.locator("#part-title")).to_have_text("Legend")
+
+    def corner():
+        h = legend.locator(".h-se").bounding_box()
+        page.mouse.move(h["x"] + 5, h["y"] + 5)
+        page.mouse.down()
+        page.mouse.move(h["x"] + 45, h["y"] + 35, steps=5)
+        page.mouse.up()
+    redrawn(page, corner)
+    assert legend.bounding_box()["width"] - b["width"] > 30
+    entry = page.locator("#part-form [data-label='0']")
+    entry.fill("State border")
+    redrawn(page, lambda: entry.press("Tab"))
+    redrawn(page, lambda: page.locator("[data-part=title]").click(force=True) or page.click("#part-form [data-size='1.1111']"))
+    words = page.locator("#part-form textarea")
+    words.fill("North East India\nState Map")
+    redrawn(page, lambda: words.press("Tab"))
+    page.locator("[data-part=title]").focus()
+    redrawn(page, lambda: page.keyboard.press("Shift+ArrowDown"))
+    page.locator("[data-part=legend]").click()
+    shot(page, "9_editing")
+    redrawn(page, lambda: page.click("[data-lay=atlas_plate]"))
+    page.click("[data-pick=legend]")
+    expect(page.locator("#part-form [data-label='0']")).to_have_value("State border")
+    redrawn(page, lambda: page.click("#lay-undo"))
+    redrawn(page, lambda: page.click("#lay-reset"))
+    assert abs(legend.bounding_box()["x"] - a["x"]) < 3 and page.locator("#lay-reset").is_disabled()
+    redrawn(page, lambda: page.check("input[name=orientation][value=portrait]"))
+    shot(page, "10_portrait")
+    assert sheet["width"] > sheet["height"]

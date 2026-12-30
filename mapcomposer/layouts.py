@@ -30,6 +30,7 @@ from .styles import load_themes
 # finer steps than the original panel uses, so a map never ends up half the size it could be
 SCALES = [int(m * 10 ** e) for e in range(1, 8) for m in (10, 12.5, 15, 20, 25, 30, 40, 50, 60, 75)]
 FRAMES = ("none", "single", "double", "zones", "ornate")
+CLEAR = {"single": 8.0, "double": 8.5, "ornate": 12.5, "zones": 12.0}      # mm from the paper's edge that each frame needs
 ALIGN = ("left", "center", "right")
 FONTS = ("Work Sans", "Lora", "Outfit", "Instrument Sans", "IBM Plex Mono")
 VARIANTS = {"scale": ("blocks", "double", "line"), "north": ("arrow", "compass", "rose", "slim")}
@@ -111,6 +112,30 @@ class Plan:
         self.frame, self.panel = "none", "title_bar"
         self._styles = {}
         LAYOUTS[layout]["fn"](self)
+        if self.edits.get("map", {}).get("grid") and not self.map_look["grid"]:
+            x, y, w, h = self.map_box                           # grid switched on: room for the coordinates around the map
+            self.map_box = (x + 6, y + 6, w - 12, h - 12)
+        kind = self.edits.get("page", {}).get("frame")
+        if kind and kind not in ("none", self.frame):
+            self._inside(CLEAR[kind])
+
+    def _inside(self, c):
+        """Draw the layout in towards the middle until everything stands c mm or more from the paper's edge."""
+        g = 4 if self.map_opt("grid") else 0                    # coordinates stand just outside the map
+        mx, my, mw, mh = self.map_box
+        all_ = [b for el, b in self.boxes.items() if self.on(el)] + [(mx - g, my - g, mw + 2 * g, mh + 2 * g)]
+        all_ += [(min(a, x), min(b, y), abs(x - a), abs(y - b)) if d["kind"] == "line" else d["box"]
+                 for d in self.deco for a, b, x, y in [d["box"]]]
+        lo_x, hi_x = min(b[0] for b in all_), max(b[0] + b[2] for b in all_)
+        lo_y, hi_y = min(b[1] for b in all_), max(b[1] + b[3] for b in all_)
+        ax, bx, ay, by = max(lo_x, c), min(hi_x, self.W - c), max(lo_y, c), min(hi_y, self.H - c)
+        kx, ky = (bx - ax) / (hi_x - lo_x), (by - ay) / (hi_y - lo_y)
+        px, py = lambda v: ax + (v - lo_x) * kx, lambda v: ay + (v - lo_y) * ky
+        area = lambda b: (px(b[0]), py(b[1]), b[2] * kx, b[3] * ky)
+        self.map_box = area(self.map_box)
+        self.boxes = {el: list(area(b)) for el, b in self.boxes.items()}
+        self.deco = [dict(d, box=(px(d["box"][0]), py(d["box"][1]), px(d["box"][2]), py(d["box"][3])) if d["kind"] == "line"
+                          else area(d["box"])) for d in self.deco]
 
     # ---- what layout functions use
     def colour(self, c):
@@ -395,8 +420,11 @@ def covering(plan, ext, shapes, image):
     mx, my, mw, mh = plan.final_map()
     boxes = plan.final_boxes()
     on_map = [el for el, (x, y, w, h) in boxes.items() if x < mx + mw and x + w > mx and y < my + mh and y + h > my]
-    if image or not len(shapes):
-        return on_map if image else []
+    added_grid = plan.edits.get("map", {}).get("grid") and not plan.map_look["grid"]
+    if image or added_grid:                                     # keep grid lines and photos from running through words
+        return on_map
+    if not len(shapes):
+        return []
     tree, out = STRtree(shapes), []
     fx, fy = (ext[1] - ext[0]) / mw, (ext[3] - ext[2]) / mh
     for el in on_map:
@@ -552,6 +580,7 @@ def finish(ctx, plan, handles, shapes):
     else:                                                       # the map is already drawn: keep its place, swap the words
         plan.C = C
         plan._styles.clear()
+    ctx["plan"] = plan
     return draw_parts(ctx, plan, covering(plan, ctx["ext"], shapes, ctx["imagery"] is not None))
 
 

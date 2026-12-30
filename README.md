@@ -34,6 +34,52 @@ Every map can be drawn in five themes: **Classic** (navy title bar), **Atlas** (
 `mapcomposer/resources/fonts`) so output looks the same on every PC. Themes live in `themes.yaml`; copy a
 block to make your own.
 
+## Ten layouts
+
+A layout decides where the title, legend, scale bar and the other parts stand and how they look. Pick any of the ten;
+each comes with its own colours, and any theme can be used with any layout.
+
+| Layout | What it is | Good for |
+|---|---|---|
+| **Side panel** | Map on the left, boxed panel on the right | Everyday office sheets, wards with an area table |
+| **Big title** | Large bold title, no frame, white page | One clear shape: a state, a district, a watershed |
+| **Full page** | Map fills the sheet, title and legend on small cards | Orthos and satellite images |
+| **Bottom strip** | Wide map, everything else in a strip below | Wide areas, roads and rivers |
+| **Topo sheet** | Title in the top margin, lines all round, scale centred below | Terrain and survey-type sheets |
+| **Colour sidebar** | Solid colour column beside a map that runs to the edge | Tall areas, land use maps |
+| **Engineering sheet** | Drawing border with zones, title block bottom right | Plots and site plans |
+| **Atlas plate** | Ornate frame, title in a plaque, legend centred below | Presentation maps |
+| **Poster** | Map on top, very large name underneath | Walls, covers, slides |
+| **Map and table** | Half map, half facts | Many wards or classes with figures |
+
+What every layout takes care of:
+
+- Works in landscape and portrait, on A4 to A1. No text is printed smaller than 5 points.
+- Long titles break into balanced lines and shrink a little; the map makes room. Long legends go into columns and get more
+  space. If something still cannot fit, the map notes say so.
+- Parts that stand on the map keep clear of the data: the map moves aside or takes the next smaller scale. On a photo they
+  get a solid background.
+- Text always contrasts with what is behind it, and the location map only shows when it tells more than the main map.
+
+**On the website** every part can be changed on the sheet: click it, then drag it, pull a corner, or use the arrow keys
+(1 mm, with Shift 5 mm). The panel on the right changes its words, size, font, colours, outline and alignment, the kind of
+scale bar or north arrow, and each legend entry. *Parts on the sheet* shows and hides parts. *Undo* and *Redo* go step by
+step, *Back to original layout* puts everything back and keeps your words. Words follow you to another layout; places stay
+with the layout they were made in. The sheet on screen is drawn by the same code as the PDF and PNG, so they match.
+
+**In the Windows tool** choose one under *Layout*, or press *Compare layouts* to see your map in all ten. Moving and
+restyling single parts is only on the website for now. *Original panel* draws maps as before.
+
+**From Python** changes are a plain dict (see the top of `mapcomposer/layouts.py`):
+
+```python
+core.make_map(data, core.MapRequest(layout="big_title", theme="", title="Kohima",
+                                    edits={"legend": {"heading": "Wards"}, "north": {"hidden": True}}), "D:/out/kohima")
+```
+
+A layout is one short function in `layouts.py`. After changing one, run `python -m mapcomposer.layouts` to refresh its
+small picture in the menu.
+
 ## Styling
 
 - **Style by** a text field gives categories; a numeric field (marked #) gives **graduated colours**
@@ -103,7 +149,8 @@ Plain Python, no window, no web framework. It is what the Windows tool, batch mo
 | Projection | `projection.py` | Pick a map projection that measures true, and tell how much others stretch |
 | Big files | `largefiles.py`, `drawing.py` | Read big rasters a bit at a time, draw images in strips and big layers as joined shapes |
 | Choices | `choices.py` | Roles, paper sizes, positioning notes, map types: what a user can pick |
-| Layout | `compose.py`, `templates.py`, `styles.py` | Title, legend, north arrow, scale bar, grid, locator, credits, symbology, paper size |
+| Layouts | `layouts.py`, `elements.py`, `textfit.py` | The ten layouts, the parts around the map, fitting text, the user's changes |
+| Drawing | `compose.py`, `templates.py`, `styles.py` | Title, legend, north arrow, scale bar, grid, locator, credits, symbology, paper size |
 | One way in | `core.py` | A few simple calls that wrap all of the above |
 
 Using it from Python takes five lines:
@@ -152,7 +199,8 @@ All of its look lives in one file, `webapp/static/style.css`.
 4. **Compose**: click a layer to set its role, colour field (categories or graduated classes), labels and band
    combination; change the drawing order with ▲▼. Map types that **fit your data** come first in the list (a DEM brings
    *Terrain*, wards bring *Admin / ward map*, roads and rivers bring *Network*, a classified raster brings
-   *Thematic*), and the others stay one click away. Set title, style, page size, orientation and scale; the
+   *Thematic*), and the others stay one click away. Pick one of the ten layouts and change its parts on the sheet
+   (see *Ten layouts*). Set title, style, page size, orientation and scale; the
    preview redraws itself. On a *Site plan*, say how positions were surveyed (not stated, drone GNSS, RTK/PPK, ground
    control points) and it is printed in the notes. "Prepared by" is empty until you fill it in.
 5. **Export**: a print-ready PDF and PNG to download.

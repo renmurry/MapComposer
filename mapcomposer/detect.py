@@ -6,9 +6,8 @@ import warnings
 from .io_vector import read_any, find_vectors
 from .io_raster import RLayer, find_rasters, expand, RASTER_EXT
 from .styles import load_styles, is_lulc_values
+from .choices import VROLES, RROLES
 
-VROLES = ["Boundary", "Admin", "Thematic", "Road", "Drainage", "Building", "Points", "Contour", "Other", "Ignore"]
-RROLES = ["Basemap", "Classified", "Elevation", "Continuous", "Ignore"]
 KIND_TO_RROLE = {"rgb": "Basemap", "multiband": "Basemap", "classified": "Classified",
                  "elevation": "Elevation", "continuous": "Continuous"}
 

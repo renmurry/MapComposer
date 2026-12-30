@@ -14,6 +14,7 @@ import pandas as pd
 from pyproj import CRS
 from rasterio.warp import transform_bounds
 
+from .projection import stretch, layer_lonlat, MAX_STRETCH
 from .largefiles import raster_layout, BIG_RASTER_MB, vertex_count, HEAVY_VERTICES
 
 LEVELS = ("ok", "info", "warning", "error")
@@ -41,6 +42,18 @@ def _bounds_ll(crs, b):
         return None
 
 
+def _crs_finding(name, lyr):
+    """What a projected coordinate system does to measurements at this place."""
+    c, ll = CRS(lyr.crs), layer_lonlat(lyr)
+    if ll is None:
+        return _f(name, "error", "crs", f"The coordinates do not fit the coordinate system {c.name} - it is probably wrong.")
+    s = stretch(c, *ll)
+    if s is not None and s > MAX_STRETCH:
+        return _f(name, "info", "crs", f"{c.name} stretches lengths here by about {s:.0%}. The map and its areas and "
+                                       "lengths are worked out in the right UTM zone instead, so they are true.")
+    return _f(name, "ok", "crs", f"Coordinate system: {c.name}")
+
+
 def _overlaps(a, b):
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
 
@@ -58,7 +71,7 @@ def check_vector(v):
         if c.is_geographic:
             out.append(_f(name, "info", "crs", f"In lat/long ({c.name}); it will be placed in the right UTM zone."))
         else:
-            out.append(_f(name, "ok", "crs", f"Coordinate system: {c.name}"))
+            out.append(_crs_finding(name, lyr) if len(g) else _f(name, "ok", "crs", f"Coordinate system: {c.name}"))
     if len(g) == 0:
         out.append(_f(name, "error", "empty", "No features with a shape - nothing to draw."))
         return out
@@ -133,6 +146,8 @@ def check_raster(r, sample_px=512):
     out = []
     if rl.crs is None:
         out.append(_f(name, "error", "crs", "No coordinate system - the raster cannot be placed on the map."))
+    elif rl.crs.is_projected:
+        out.append(_crs_finding(name, rl))
     else:
         out.append(_f(name, "ok", "crs", f"Coordinate system: {rl.crs.name}"))
     res = f"{rl.res_m * 100:.1f} cm" if rl.res_m < 1 else f"{rl.res_m:,.1f} m"

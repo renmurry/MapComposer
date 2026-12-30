@@ -10,6 +10,8 @@ from rasterio.vrt import WarpedVRT
 from rasterio.windows import from_bounds, Window, bounds as win_bounds
 from pyproj import CRS
 
+from .projection import unit_metres, ground_factors, layer_lonlat, MAX_STRETCH
+
 RASTER_EXT = (".tif", ".tiff", ".img", ".jp2", ".vrt", ".asc", ".bil", ".bip", ".bsq", ".hgt", ".dem", ".ers",
               ".nc", ".h5", ".hdf5", ".rst", ".sdat", ".grd", ".mbtiles", ".png", ".jpg", ".jpeg")
 _WORLD = {".png": (".pgw", ".pngw", ".wld"), ".jpg": (".jgw", ".jpgw", ".wld"), ".jpeg": (".jgw", ".wld")}
@@ -17,7 +19,7 @@ _WORLD = {".png": (".pgw", ".pngw", ".wld"), ".jpg": (".jgw", ".jpgw", ".wld"), 
 
 class RLayer:
     def __init__(self, path):
-        self.path = path
+        self.path, self._res_m = path, None
         if path.upper().startswith(("NETCDF:", "HDF5:")):
             parts = path.split(":")
             self.name = os.path.splitext(os.path.basename(parts[1].strip('"')))[0] + ":" + parts[-1]
@@ -44,9 +46,18 @@ class RLayer:
 
     @property
     def res_m(self):
-        if self.crs is not None and self.crs.is_geographic:
-            return self.res * 111320.0
-        return self.res
+        """Pixel size in real metres on the ground (feet and stretched projections taken into account)."""
+        if self._res_m is None:
+            self._res_m = self.res
+            if self.crs is not None and self.crs.is_geographic:
+                self._res_m = self.res * 111320.0
+            elif self.crs is not None and self.crs.is_projected:
+                self._res_m = self.res * unit_metres(self.crs)
+                ll = layer_lonlat(self)
+                f = ground_factors(self.crs, *ll) if ll else None
+                if f and abs(f[0] - 1) > MAX_STRETCH:
+                    self._res_m /= f[0]
+        return self._res_m
 
     def _detect(self, r):
         n = self.name.lower()

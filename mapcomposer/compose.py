@@ -12,33 +12,30 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patheffects as pe
-from matplotlib.colors import LinearSegmentedColormap, LightSource, Normalize, to_rgb
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
 from matplotlib.patches import Rectangle, Polygon as MPoly
 from matplotlib.lines import Line2D
-from pyproj import CRS, Transformer
-from pyproj.aoi import AreaOfInterest
-from pyproj.database import query_utm_crs_info
+from pyproj import Transformer
 from rasterio.warp import transform_bounds
 from shapely.geometry import Point, box
 from shapely.ops import unary_union
 
 from .geom import SQFT, straighten, explode_polys, ring_edges
 from .styles import load_styles, class_colors, is_lulc_values, pretty, match_rule, load_themes, load_fonts
+from .choices import PAPERS, POSITIONING
 from .place import place_line, fill_text
 from . import classify as cl
 from .largefiles import for_display
+from .drawing import (show_rgba, stretch_to_bytes, with_alpha, ramp_to_rgba, fill_polygons, outline_polygons,
+                      draw_lines, draw_overview, relief_rgba, point_xy, MANY_SHAPES)
+from .projection import pick_map_crs, stretch, to_lonlat, MAX_STRETCH
 
-PAPERS = {"A3": (420.0, 297.0), "A4": (297.0, 210.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0)}
 NICE_SCALES = [50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000,
                7500, 10000, 12500, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000,
                250000, 300000, 500000, 750000, 1000000, 2000000]
 DARK = "#1a1a1a"
-POSITIONING = {
-    "gnss": "Positioning: drone GNSS only (no GCP / RTK). Absolute coordinates may be offset by a few metres",
-    "rtk": "Positioning: RTK/PPK-corrected drone positions",
-    "gcp": "Positioning: ground control points",
-    "none": "",
-}
+MAX_CATEGORIES = 150          # more colours than this cannot be told apart, or listed in a legend
+CROWDED = 1500                # layers with more points than this only get labels where there is room
 LINE_LABEL_ROLES = ("Road", "Drainage", "Other", "Contour")
 
 
@@ -109,18 +106,6 @@ def _dms(v, pos, neg):
     return f"{d}°{m:02d}'{s:02d}\"{h}" if s else f"{d}°{m:02d}'{h}"
 
 
-def _stretch(arr, mask):
-    out = np.zeros(arr.shape, dtype=np.uint8)
-    for i in range(arr.shape[0]):
-        b = arr[i].astype("float64")
-        v = b[mask] if mask.any() else b.ravel()
-        if arr.dtype == np.uint8 and arr.shape[0] == 3 and v.size and np.percentile(v, 99) > 150:
-            out[i] = arr[i]; continue
-        lo, hi = (np.percentile(v, [2, 98]) if v.size else (0, 1))
-        out[i] = np.clip((b - lo) / max(hi - lo, 1e-9) * 255, 0, 255).astype(np.uint8)
-    return out
-
-
 def _nan_blur(a, k):
     if k <= 1:
         return a
@@ -176,7 +161,17 @@ def compose(job: Job, preview=False, log=print):
     load_fonts()
     themes = load_themes()
     th = themes.get(job.theme) or themes["classic"]
-    with plt.rc_context({"font.family": [th.get("font", "DejaVu Sans"), "DejaVu Sans"],
+    open_before = set(plt.get_fignums())
+    try:
+        return _themed(job, th, preview, log)
+    finally:                      # a map that fails half-way must not leave its page in memory
+        for n in set(plt.get_fignums()) - open_before:
+            plt.close(n)
+
+
+def _themed(job, th, preview, log):
+    with plt.rc_context({"text.parse_math": False,          # "$" in a title or a label is just a dollar sign
+                         "font.family": [th.get("font", "DejaVu Sans"), "DejaVu Sans"],
                          "axes.edgecolor": th["map_edge"], "xtick.color": th["muted"], "ytick.color": th["muted"],
                          "xtick.labelcolor": th["muted"], "ytick.labelcolor": th["muted"]}):
         return _compose(job, th, preview, log)
@@ -193,34 +188,9 @@ def _compose(job, th, preview, log):
         raise ValueError("Nothing to draw: every layer is set to Ignore.")
 
     # ---------------- map CRS ----------------
-    crs, auto = None, False
-    for role in ("Basemap", "Classified", "Elevation", "Continuous"):
-        for r in rasters:
-            c = r["layer"].crs
-            if r["role"] == role and c is not None and c.is_projected and c.axis_info[0].unit_name in ("metre", "meter"):
-                crs = c; break
-        if crs:
-            break
-    if crs is None:
-        for v in vectors:
-            c = v["layer"].crs
-            if c is not None and CRS(c).is_projected and CRS(c).axis_info[0].unit_name in ("metre", "meter"):
-                crs = CRS(c); break
-    if crs is None:
-        pts = []
-        for v in vectors:
-            if v["layer"].crs is not None:
-                pts.append(v["layer"].gdf.to_crs(4326).union_all().centroid)
-        for r in rasters:
-            if r["layer"].crs is not None:
-                b = transform_bounds(r["layer"].crs.to_wkt(), "EPSG:4326", *r["layer"].bounds)
-                pts.append(Point((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
-        if not pts:
-            raise ValueError("No layer has a coordinate system - cannot place the map.")
-        lon, lat = pts[0].x, pts[0].y
-        info = query_utm_crs_info(datum_name="WGS 84", area_of_interest=AreaOfInterest(lon, lat, lon, lat))
-        crs = CRS.from_epsg(info[0].code); auto = True
-        log(f"Map projection chosen automatically: {crs.name}")
+    crs, auto = pick_map_crs(rasters, vectors)
+    if auto:
+        log(f"Map projection: {crs.name} ({auto})")
     rep["crs"] = crs.name
 
     gdfs = {}
@@ -315,13 +285,21 @@ def _compose(job, th, preview, log):
     ext = (cx - gw / 2, cx + gw / 2, cy - gh / 2, cy + gh / 2)
     frame = box(ext[0], ext[2], ext[1], ext[3])
 
+    off = [stretch(crs, *ll) for ll in (to_lonlat(crs, x, y) for x in (minx, maxx) for y in (miny, maxy)) if ll]
+    off = max((o for o in off if o is not None), default=0)
+    if off > MAX_STRETCH:
+        warn.append(f"This map covers a very wide area: near its edges lengths can be off by about {off:.0%}, and areas by "
+                    "about twice that. Make smaller maps when the figures matter")
+
     ax = pg.axes(mx0, my0, mw, mh)
     ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3]); ax.set_aspect("equal")
-    max_px = int(pmw / 25.4 * (110 if preview else max(job.png_dpi, 250)))
+    pdf_dpi = int(os.environ.get("MAPCOMPOSER_PDF_DPI", "300"))
+    out_dpi = max(job.png_dpi if job.write_png else 0, pdf_dpi if job.write_pdf else 0)
+    max_px = int(pmw / 25.4 * (110 if preview else out_dpi))
     if os.environ.get("MAPCOMPOSER_MAX_PX"):          # small servers: cap image detail to save memory
         max_px = min(max_px, int(os.environ["MAPCOMPOSER_MAX_PX"]))
     legend, notes_extra = [], []
-    ctx_draw = dict(th=th, st=st, S=S, mpp=mpp, pg=pg, T=T, frame=frame)
+    ctx_draw = dict(warn=warn, th=th, st=st, S=S, mpp=mpp, pg=pg, T=T, frame=frame)
 
     # ---------------- rasters ----------------
     imagery = None
@@ -333,9 +311,8 @@ def _compose(job, th, preview, log):
     elif basemaps:
         arr, mask, iext = _mosaic(basemaps, crs, ext, max_px)
     if basemaps and arr is not None:
-        rgb = _stretch(arr, mask)
-        img = np.dstack([rgb[0], rgb[1], rgb[2], np.where(mask, 255, 0).astype(np.uint8)])
-        ax.imshow(img, extent=iext, origin="upper", interpolation="lanczos", zorder=0)
+        show_rgba(ax, with_alpha(stretch_to_bytes(arr, mask), mask), iext, interpolation="lanczos", zorder=0)
+        del arr, mask
         plain = False
         imagery = basemaps[0]["layer"]
     basemap = next((b for b in basemaps if b["layer"] is imagery), None)
@@ -471,7 +448,7 @@ def _compose(job, th, preview, log):
         if key == "crs":
             epsg = crs.to_epsg()
             notes.append(f"Coordinate system: {crs.name}" + (f" (EPSG:{epsg})" if epsg else "") +
-                         (" - chosen automatically from the data location" if auto else ""))
+                         (f" - {auto}" if auto else ""))
         elif key == "imagery" and imagery is not None:
             res = imagery.res_m
             dt = job.texts.get("date", "")
@@ -490,7 +467,7 @@ def _compose(job, th, preview, log):
         elif key == "source" and job.texts.get("source"):
             notes.append("Data source: " + job.texts["source"])
         elif key == "positioning":
-            pos = POSITIONING.get(job.texts.get("positioning", "gnss"), "")
+            pos = POSITIONING.get(job.texts.get("positioning") or "none", "")
             if pos:
                 if job.texts.get("positioning") == "gcp" and job.texts.get("rmse"):
                     pos += f", RMSE {job.texts['rmse']}"
@@ -522,11 +499,10 @@ def _compose(job, th, preview, log):
         pg.fig.savefig(out, dpi=90, metadata={"Software": "MapComposer"}, facecolor=fc); rep["outputs"].append(out)
     else:
         if job.write_pdf:
-            pg.fig.savefig(job.out_base + ".pdf", dpi=int(os.environ.get("MAPCOMPOSER_PDF_DPI", "300")), metadata=meta, facecolor=fc); rep["outputs"].append(job.out_base + ".pdf")
+            pg.fig.savefig(job.out_base + ".pdf", dpi=pdf_dpi, metadata=meta, facecolor=fc); rep["outputs"].append(job.out_base + ".pdf")
         if job.write_png:
             pg.fig.savefig(job.out_base + ".png", dpi=job.png_dpi, metadata={"Software": "MapComposer"}, facecolor=fc)
             rep["outputs"].append(job.out_base + ".png")
-    plt.close(pg.fig)
     return rep
 
 
@@ -573,23 +549,18 @@ def _draw_elevation(ax, r, crs, ext, max_px, st, legend, T, S):
     arr, mask, iext = rl.read(crs, ext, min(max_px, 2200))
     if arr is None:
         return
-    z = arr[0].astype("float64")
+    z = arr[0].astype("float32")
     z[~mask] = np.nan
     z[z < -1000] = np.nan
-    if np.all(np.isnan(z)):
+    gaps = np.isnan(z)
+    if gaps.all():
         return
     lo, hi = np.nanpercentile(z, [1, 99])
     cmap = LinearSegmentedColormap.from_list("elev", st["elevation_cmap"])
-    norm = Normalize(lo, hi)
-    filled = np.where(np.isnan(z), np.nanmean(z), z)
-    if T.get("elevation", {}).get("hillshade", True):
-        cell = (iext[1] - iext[0]) / z.shape[1]
-        ls = LightSource(azdeg=315, altdeg=45)
-        rgb = ls.shade(filled, cmap=cmap, norm=norm, blend_mode="soft", vert_exag=1.0, dx=cell, dy=cell)
-    else:
-        rgb = cmap(norm(filled))
-    rgb[..., 3] = np.where(np.isnan(z), 0, T.get("elevation", {}).get("opacity", 1.0))
-    ax.imshow(rgb, extent=iext, origin="upper", zorder=1, interpolation="bilinear")
+    z[gaps] = np.nanmean(z)
+    look = T.get("elevation", {})
+    rgba = relief_rgba(z, gaps, cmap, lo, hi, (iext[1] - iext[0]) / z.shape[1], look.get("opacity", 1.0), look.get("hillshade", True))
+    show_rgba(ax, rgba, iext, interpolation="bilinear", zorder=1)
     legend.append(dict(kind="colorbar", cmap=cmap, vmin=lo, vmax=hi, label="Elevation (m)"))
 
 
@@ -597,10 +568,10 @@ def _draw_continuous(ax, r, crs, ext, max_px, st, legend):
     arr, mask, iext = r["layer"].read(crs, ext, max_px)
     if arr is None:
         return
-    z = np.ma.masked_array(arr[0].astype("float64"), ~mask)
-    lo, hi = np.percentile(z.compressed(), [2, 98]) if z.count() else (0, 1)
+    v = arr[0][mask]
+    lo, hi = (float(x) for x in np.nanpercentile(v, [2, 98])) if v.size else (0.0, 1.0)
     cmap = plt.get_cmap(st.get("continuous_cmap", "viridis"))
-    ax.imshow(z, extent=iext, origin="upper", cmap=cmap, vmin=lo, vmax=hi, zorder=1)
+    show_rgba(ax, ramp_to_rgba(arr[0], mask, cmap, lo, hi), iext, interpolation="antialiased", zorder=1)
     legend.append(dict(kind="colorbar", cmap=cmap, vmin=lo, vmax=hi, label=pretty(r["layer"].name)))
 
 
@@ -636,11 +607,10 @@ def _draw_classified(ax, r, crs, ext, max_px, st, legend, alpha=1.0, clip=None):
     if len(vals) > 60:
         raise ValueError(f"{rl.name}: {len(vals)} classes - set its role to Continuous instead")
     table = _class_table(rl, vals, st)
-    rgba = np.zeros(a.shape + (4,), dtype=float)
+    rgba = np.zeros(a.shape + (4,), dtype=np.uint8)
     for v, c in table.items():
-        sel = (a == v) & mask
-        rgba[sel, :3] = to_rgb(c["color"]); rgba[sel, 3] = alpha
-    ax.imshow(rgba, extent=iext, origin="upper", interpolation="nearest", zorder=2)
+        rgba[(a == v) & mask] = [int(round(255 * x)) for x in (*to_rgb(c["color"]), alpha)]
+    show_rgba(ax, rgba, iext, interpolation="nearest", zorder=2)
     for v, c in table.items():
         legend.append(dict(kind="patch", label=c["name"], fc=c["color"], ec="#555", alpha=1.0))
     r["_table"] = table
@@ -714,22 +684,22 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
             col = cols[ci]
             if "Polygon" in kinds:
                 if len(sub):
-                    sub.plot(ax=ax, color=col, alpha=0.85 if plain else 0.7, edgecolor="none", zorder=zbase)
+                    fill_polygons(ax, sub, col, 0.85 if plain else 0.7, zbase)
                 legend.append(dict(kind="patch", label=lab, fc=col, ec=th["muted"], alpha=1.0, lw=0.4 * S))
             elif "LineString" in kinds:
                 w = (0.8 + 0.7 * ci) * S
                 if len(sub):
-                    sub.plot(ax=ax, color=col, linewidth=w, zorder=zbase + 0.1,
-                             path_effects=[pe.withStroke(linewidth=w + 1.4 * S, foreground=halo_line)])
+                    draw_lines(ax, sub, col, w, zbase + 0.1,
+                               path_effects=[pe.withStroke(linewidth=w + 1.4 * S, foreground=halo_line)])
                 legend.append(dict(kind="line", label=lab, color=col, lw=w, halo=halo_line))
             else:
                 size = (4 + 2.2 * ci) * S
                 if len(sub):
-                    ax.scatter(sub.geometry.x, sub.geometry.y, s=size ** 2, c=col, edgecolors=DARK, linewidths=0.6 * S, zorder=zbase + 0.2)
+                    ax.scatter(*point_xy(sub), s=size ** 2, c=col, edgecolors=DARK, linewidths=0.6 * S, zorder=zbase + 0.2)
                 legend.append(dict(kind="marker", label=lab, color=col, ec=DARK, ms=size))
         if "Polygon" in kinds:
             edge = th["admin_edge_plain"] if plain else "#ffffff"
-            g.boundary.plot(ax=ax, color=edge, linewidth=0.5 * S, alpha=0.8, zorder=zbase + 0.1)
+            outline_polygons(ax, g, edge, 0.5 * S, zbase + 0.1, alpha=0.8)
         nodata = (cls_idx < 0).sum()
         if nodata:
             g[cls_idx < 0].plot(ax=ax, color="#cccccc", alpha=0.6, zorder=zbase, hatch="//")
@@ -744,6 +714,9 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
     if sf and sf in g.columns:
         cls = g[sf].astype(str)
         uniq = sorted(cls.unique(), key=_nat)
+        if len(uniq) > MAX_CATEGORIES:
+            raise ValueError(f"{lyr.name}: the field '{sf}' has {len(uniq):,} different values, too many to colour one by one. "
+                             "Choose another field, or number classes such as Natural breaks.")
         if role == "Road":
             cmap = class_colors("road", uniq)
         elif role == "Thematic" or (role == "Other" and is_lulc_values(uniq)):
@@ -767,12 +740,12 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
             for o in sorted(orders.unique()):
                 sub = g[orders == o]
                 w = (dst["base_width"] + dst["per_order"] * o) * S
-                sub.plot(ax=ax, color=dst["color"], linewidth=w, zorder=zbase,
-                         path_effects=[pe.withStroke(linewidth=w + 1.4 * S, foreground=rs["halo"])])
+                draw_lines(ax, sub, dst["color"], w, zbase,
+                           path_effects=[pe.withStroke(linewidth=w + 1.4 * S, foreground=rs["halo"])])
                 legend.append(dict(kind="line", label=f"Stream order {o:g}", color=dst["color"], lw=w, halo=rs["halo"]))
         else:
-            g.plot(ax=ax, color=rs["color"], linewidth=rs["width"] * S, zorder=zbase,
-                   path_effects=[pe.withStroke(linewidth=rs["width"] * S + 1.6 * S, foreground=rs["halo"])])
+            draw_lines(ax, g, rs["color"], rs["width"] * S, zbase,
+                       path_effects=[pe.withStroke(linewidth=rs["width"] * S + 1.6 * S, foreground=rs["halo"])])
             legend.append(dict(kind="line", label=pretty(lyr.name) if lyr.name.lower() not in ("drainage",) else "Drainage",
                                color=rs["color"], lw=rs["width"] * S, halo=rs["halo"]))
         if v["label_field"]:
@@ -788,10 +761,14 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
             lwid = rs["width"] * S
             if plain:
                 pal = th["soft"]
-                cols = [pal[k % len(pal)] for k in range(len(sub))]
-                sub.plot(ax=ax, color=cols, alpha=0.9, edgecolor="none", zorder=zbase)
-            sub.boundary.plot(ax=ax, color=edge, linewidth=lwid, zorder=zbase + 0.2,
-                              path_effects=None if plain else [pe.withStroke(linewidth=lwid + 1.8 * S, foreground=rs["halo"])])
+                if len(sub) <= MANY_SHAPES:
+                    cols = [pal[k % len(pal)] for k in range(len(sub))]
+                    sub.plot(ax=ax, color=cols, alpha=0.9, edgecolor="none", zorder=zbase)
+                else:
+                    for k in range(len(pal)):
+                        fill_polygons(ax, sub.iloc[k::len(pal)], pal[k], 0.9, zbase)
+            outline_polygons(ax, sub, edge, lwid, zbase + 0.2,
+                             path_effects=None if plain else [pe.withStroke(linewidth=lwid + 1.8 * S, foreground=rs["halo"])])
             lab = pretty(u) if u else pretty(lyr.name)
             legend.append(dict(kind="patch", label=lab, fc=th["soft"][1] if plain else "none", ec=edge, lw=lwid,
                                halo=None if plain else rs["halo"]))
@@ -807,22 +784,22 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
         if "Polygon" in kinds:
             if role == "Thematic":
                 fa = rs["fill_alpha"] if plain else rs["fill_alpha_on_image"]
-                sub.plot(ax=ax, color=col, alpha=fa, edgecolor="none", zorder=zbase)
-                sub.boundary.plot(ax=ax, color=rs["edge"], linewidth=rs["width"] * S, alpha=0.6, zorder=zbase + 0.1)
+                fill_polygons(ax, sub, col, fa, zbase)
+                outline_polygons(ax, sub, rs["edge"], rs["width"] * S, zbase + 0.1, alpha=0.6)
                 legend.append(dict(kind="patch", label=name, fc=col, ec="#555", alpha=1.0))
             else:
                 fa = rs.get("fill_alpha", 0.12)
-                sub.plot(ax=ax, color=col, alpha=fa, edgecolor="none", zorder=zbase)
-                sub.boundary.plot(ax=ax, color=col, linewidth=width, zorder=zbase + 0.1,
-                                  path_effects=[pe.withStroke(linewidth=width + 1.8 * S, foreground=halo_line)])
+                fill_polygons(ax, sub, col, fa, zbase)
+                outline_polygons(ax, sub, col, width, zbase + 0.1,
+                                 path_effects=[pe.withStroke(linewidth=width + 1.8 * S, foreground=halo_line)])
                 legend.append(dict(kind="patch", label=name, fc=col, ec=col, alpha=0.35, halo=halo_line, lw=1.5 * S))
         if "LineString" in kinds:
-            sub.plot(ax=ax, color=col, linewidth=width, zorder=zbase + 0.2, linestyle="--" if sty.get("dash") else "-",
-                     path_effects=[pe.withStroke(linewidth=width + 2.2 * S, foreground=halo_line)])
+            draw_lines(ax, sub, col, width, zbase + 0.2, linestyle="--" if sty.get("dash") else "-",
+                       path_effects=[pe.withStroke(linewidth=width + 2.2 * S, foreground=halo_line)])
             legend.append(dict(kind="line", label=name, color=col, lw=width, halo=halo_line, dash=sty.get("dash")))
         if "Point" in kinds:
             pc = sty.get("color") or (th["accent"] if role == "Points" else rs.get("color", "#ff2020"))
-            ax.scatter(sub.geometry.x, sub.geometry.y, s=(rs.get("size", 7) * S) ** 2, c=pc,
+            ax.scatter(*point_xy(sub), s=(rs.get("size", 7) * S) ** 2, c=pc,
                        edgecolors=rs.get("edge", "white"), linewidths=1 * S, zorder=zbase + 0.3)
             legend.append(dict(kind="marker", label=name, color=pc, ec=rs.get("edge", "white")))
     if v["label_field"]:
@@ -840,20 +817,28 @@ def _labels_for(ax, v, g, c, zbase):
         _line_labels(ax, g, f, c, italic=(role == "Drainage"), zbase=zbase)
     elif "Point" in kinds and c["T"]["labels"].get("Points", True):
         th, S, pg, plain = c["th"], c["S"], c["pg"], c["plain"]
-        for _, row in g.iterrows():
-            t = row[f]
-            if t is None or str(t) in ("", "nan", "None"):
+        taken, left_off, crowded = set(), 0, len(g) > CROWDED
+        cw, ch = 16 * S * c["mpp"], 4 * S * c["mpp"]         # room for one label on the paper
+        for t, geom in zip(g[f], g.geometry):
+            if t is None or str(t) in ("", "nan", "None") or geom.geom_type not in ("Point", "MultiPoint"):
                 continue
-            ax.annotate(str(t), (row.geometry.x, row.geometry.y), xytext=(4 * S, 4 * S), textcoords="offset points",
+            p = geom if geom.geom_type == "Point" else geom.centroid
+            if crowded:
+                spot = (int(p.x // cw), int(p.y // ch))
+                if spot in taken:
+                    left_off += 1
+                    continue
+                taken.add(spot)
+            ax.annotate(str(t), (p.x, p.y), xytext=(4 * S, 4 * S), textcoords="offset points",
                         fontsize=pg.fs(7), color=th["label_plain"] if plain else "white", zorder=60,
                         path_effects=_halo(2 * S, th["label_halo_plain"] if plain else "#000"))
+        if left_off:
+            c["warn"].append(f"{v['layer'].name}: {left_off:,} label(s) left off where points are too close together")
 
 
 def _poly_labels(ax, g, field_, c, zbase):
     th, S, pg, plain, mpp = c["th"], c["S"], c["pg"], c["plain"], c["mpp"]
-    for _, row in g.iterrows():
-        geom = row.geometry
-        t = row[field_]
+    for t, geom in zip(g[field_], g.geometry):
         if t is None or str(t) in ("", "nan", "None"):
             continue
         area_mm2 = geom.area / (mpp * mpp)
@@ -874,12 +859,10 @@ def _line_labels(ax, g, field_, c, italic=False, zbase=10):
     spacing_mm, min_gap_mm = 140.0, 70.0
     col = ("#1565c0" if italic else th["label_plain"]) if plain else "white"
     halo = th["label_halo_plain"] if plain else "#000"
-    for _, row in g.iterrows():
-        t = row[field_]
+    for t, geom in zip(g[field_], g.geometry):
         if t is None or str(t).strip() in ("", "nan", "None"):
             continue
         t = str(t).strip()
-        geom = row.geometry
         parts = list(geom.geoms) if hasattr(geom, "geoms") else [geom]
         for part in parts:
             L_mm = part.length / mpp
@@ -981,9 +964,9 @@ def _stats(kind, plots, rep, vectors, gdfs, rasters, crs, aoi, frame, st, warn):
         for i, v in enumerate(vectors):
             if v["role"] == "Admin":
                 g = gdfs[i]
-                for _, row in g.iterrows():
-                    lab = str(row[v["label_field"]]) if v["label_field"] else f"Unit {len(items) + 1}"
-                    items.append((lab, row.geometry.area))
+                names = g[v["label_field"]] if v["label_field"] else [None] * len(g)
+                for lab, area in zip(names, g.geometry.area):
+                    items.append((str(lab) if v["label_field"] else f"Unit {len(items) + 1}", area))
         if not items:
             return None, []
         items.sort(key=lambda x: _nat(x[0]))
@@ -1285,11 +1268,9 @@ def _p_locator(ctx, x0, y0, w, h):
         e2 = (b[0], b[2], b[1], b[3])
         if rl.kind in ("rgb", "multiband"):
             bands = ctx["basemap"]["bands"] if ctx["basemap"] and ctx["basemap"]["layer"] is rl else [1, 2, 3]
-            arr, mask, iext = rl.read(ctx["crs"], e2, 500 if ctx["preview"] else 1400, bands=bands)
+            arr, mask, iext = rl.read(ctx["crs"], e2, 500 if ctx["preview"] else 900, bands=bands)
             if arr is not None:
-                rgb = _stretch(arr, mask)
-                img = np.dstack([rgb[0], rgb[1], rgb[2], np.where(mask, 255, 0).astype(np.uint8)])
-                iax.imshow(img, extent=iext, origin="upper")
+                show_rgba(iax, with_alpha(stretch_to_bytes(arr, mask), mask), iext, interpolation="antialiased")
         else:
             arr, mask, iext = rl.read(ctx["crs"], e2, 500)
             if arr is not None:
@@ -1300,7 +1281,7 @@ def _p_locator(ctx, x0, y0, w, h):
         allb = [ctx["gdfs"][i].total_bounds for i in range(len(ctx["vectors"]))]
         b = (min(x[0] for x in allb), min(x[1] for x in allb), max(x[2] for x in allb), max(x[3] for x in allb))
         for i, v in enumerate(ctx["vectors"]):
-            ctx["gdfs"][i].plot(ax=iax, color=th["loc_fill"], linewidth=0.4 * S, edgecolor=th["loc_edge"])
+            draw_overview(iax, ctx["gdfs"][i], th["loc_fill"], th["loc_edge"], 0.4 * S)
         iax.set_xlim(min(b[0], ext[0]), max(b[2], ext[1])); iax.set_ylim(min(b[1], ext[2]), max(b[3], ext[3]))
     if ctx["aoi"] is not None:
         a = ctx["aoi"]

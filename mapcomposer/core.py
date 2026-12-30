@@ -13,26 +13,24 @@ no Qt and no web framework:
 
 Nothing in here imports PySide6, so the core runs on a server as well as on a desktop.
 """
+import math
 import os
 from dataclasses import dataclass, field
 
-from . import __version__
-from .detect import scan, context, VROLES, RROLES
+from .detect import scan, context
+from .choices import (options, CREDIT, ORIENTATIONS, CLASSIFY, PAPERS, POSITIONING, MAX_SCALE,   # noqa: F401
+                      VROLES, RROLES)
 from .templates import load_templates, suggest
-from .compose import compose, Job, PAPERS
+from .compose import compose, Job
 from .styles import load_themes
 from .quality import check_scan, report_text
 from .largefiles import file_size_mb
 
-CREDIT = "Nagaland GIS & Remote Sensing Centre, Kohima"
-ORIENTATIONS = ("landscape", "portrait")
-CLASSIFY = ("auto", "categories", "jenks", "quantile", "equal")
-
-
 # ------------------------------------------------------------------------------------------- reading
-def open_data(folder=None, files=()):
+def open_data(folder=None, files=(), check=True):
     """Read a folder (with sub-folders) and/or a list of files. Returns the scan dict with stable layer ids
-    ("r0", "r1"... for rasters, "v0", "v1"... for vectors) and a quality report under "quality"."""
+    ("r0", "r1"... for rasters, "v0", "v1"... for vectors) and a quality report under "quality".
+    check=False leaves the report out (it is made when first asked for)."""
     sc = scan(folder, list(files))
     for i, r in enumerate(sc["rasters"]):
         r["id"] = f"r{i}"
@@ -41,7 +39,7 @@ def open_data(folder=None, files=()):
         v.setdefault("classify", "auto")
         v.setdefault("classes", 5)
         v["order"] = i
-    sc["quality"] = check_scan(sc)
+    sc["quality"] = check_scan(sc) if check else None
     return sc
 
 
@@ -59,7 +57,18 @@ def _layer(sc, layer_id):
     for x in sc["rasters"] + sc["vectors"]:
         if x.get("id") == layer_id:
             return x
-    raise KeyError(f"No layer with id {layer_id}")
+    raise ValueError("That layer is not part of this data any more. Load the data again.")
+
+
+def _whole(v, what):
+    """A whole number from user input, or a plain message."""
+    try:
+        f = float(v)
+        if math.isfinite(f) and f == int(f) and not isinstance(v, bool):
+            return int(f)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise ValueError(f"{what} must be a whole number")
 
 
 def set_layer(sc, layer_id, **changes):
@@ -85,13 +94,15 @@ def set_layer(sc, layer_id, **changes):
                 raise ValueError(f"classify must be one of {', '.join(CLASSIFY)}")
             x["classify"] = val
         elif k == "classes" and is_vec:
-            x["classes"] = max(3, min(9, int(val)))
+            x["classes"] = max(3, min(9, _whole(val, f"{lyr.name}: number of classes")))
         elif k == "order":
-            x["order"] = int(val)
+            x["order"] = _whole(val, f"{lyr.name}: layer order")
         elif k == "bands" and not is_vec:
-            b = [int(n) for n in val]
+            b = [_whole(n, f"{lyr.name}: bands") for n in (val if isinstance(val, (list, tuple)) else [val])]
             if len(b) == 1:
                 b = b * 3
+            if len(b) != 3:
+                raise ValueError(f"{lyr.name}: choose three bands (red, green, blue), for example 3,2,1")
             if any(n < 1 or n > lyr.count for n in b):
                 raise ValueError(f"{lyr.name}: bands must be between 1 and {lyr.count}")
             x["bands"] = b
@@ -136,18 +147,6 @@ def describe(sc):
                 suggested=[t["id"] for s, t in ranked if s > 0])
 
 
-def options():
-    """Map types, themes, paper sizes - what a user can choose from."""
-    return dict(
-        version=__version__,
-        templates=[dict(id=t["id"], name=t["name"], description=t.get("description", ""),
-                        paper=t["page"]["paper"], orientation=t["page"]["orientation"],
-                        title=t["text"]["title"], subtitle=t["text"]["subtitle"]) for t in load_templates()],
-        themes=[dict(id=k, name=v.get("name", k)) for k, v in load_themes().items()],
-        papers=list(PAPERS), orientations=list(ORIENTATIONS), classify=list(CLASSIFY),
-        vector_roles=list(VROLES), raster_roles=list(RROLES), credit=CREDIT)
-
-
 # ------------------------------------------------------------------------------------------- composing
 @dataclass
 class MapRequest:
@@ -161,6 +160,8 @@ class MapRequest:
     source: str = ""
     date: str = ""
     disclaimer: str = ""
+    positioning: str = "none"     # none | gnss | rtk | gcp: how positions were surveyed (site plans print it)
+    rmse: str = ""                # with "gcp": the error found at the control points, e.g. "0.04 m"
     paper: str = ""               # A4 / A3 / A2 / A1
     orientation: str = ""         # landscape / portrait
     scale: int = 0                # 0 = automatic
@@ -189,9 +190,14 @@ def make_job(sc, req: MapRequest, out_base, write_pdf=True, write_png=True, plac
         raise ValueError("Orientation must be landscape or portrait")
     if req.theme not in load_themes():
         raise ValueError(f"Unknown theme '{req.theme}'")
+    if (req.positioning or "none") not in POSITIONING:
+        raise ValueError(f"Positioning must be one of {', '.join(POSITIONING)}")
+    if not 0 <= int(req.scale or 0) <= MAX_SCALE:
+        raise ValueError(f"Scale must be between 1:1 and 1:{MAX_SCALE:,}, or Auto")
     t = pick_template(sc, req.template)
     texts = dict(name=req.name or sc["name"], title=req.title, subtitle=req.subtitle, prepared_by=req.prepared_by,
-                 source=req.source, disclaimer=req.disclaimer, **req.extra)
+                 source=req.source, disclaimer=req.disclaimer, positioning=req.positioning or "none", rmse=req.rmse,
+                 **req.extra)
     if req.date:
         texts["date"] = req.date
     vectors = sorted(sc["vectors"], key=lambda v: v.get("order", 0))

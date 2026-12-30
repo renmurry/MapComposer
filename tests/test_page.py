@@ -170,3 +170,19 @@ def test_place_in_the_line_is_shown(page):
     expect(page.locator("#busy-text")).to_have_text("In line: 2 jobs ahead of yours", timeout=5000)
     expect(page.locator("#busy-text")).to_have_text("In line: 1 job ahead of yours", timeout=5000)
     expect(page.locator("#error")).to_have_text("Stop here.", timeout=5000)
+
+
+@pytest.mark.parametrize("width,height", [(1920, 1080), (1366, 768), (1024, 768), (390, 844)])
+def test_layout_fits(page, width, height):
+    """From a big monitor to a phone: nothing runs off the side, the map keeps its size, no button hides under another."""
+    page.set_viewport_size({"width": width, "height": height})
+    page.click("#tool-sample")
+    page.click("#load-sample")
+    drawn(page)
+    shot(page, f"7_layout_{width}")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "the page scrolls sideways"
+    m = page.locator("#preview").bounding_box()
+    assert m["width"] >= min(330, width * 0.8) and m["x"] >= 0 and m["x"] + m["width"] <= width + 1, m
+    for b in ("#tool-sample", "#tool-check", "#tool-preview", "#tool-export"):
+        page.locator(b).scroll_into_view_if_needed()
+        page.locator(b).click(trial=True, timeout=5000)      # fails when something lies on top of it

@@ -1,0 +1,87 @@
+name: Tests
+
+# Runs on every push. Render waits for these to pass before it updates the site (autoDeployTrigger: checksPass).
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Map engine and website (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-web.txt -r requirements-test.txt playwright==1.66.1
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest tests -q -rs
+        env:
+          SCREENSHOT_DIR: ${{ github.workspace }}/screenshots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: page-screenshots
+          path: screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+      - run: python MapComposer.py --selftest selftest.txt || (cat selftest.txt && exit 1)
+      - run: node --check webapp/static/app.js
+
+  small-server:
+    name: Website in 512 MB, like the free host
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: docker build -t mapcomposer .
+      - name: Start it with 512 MB memory and no swap
+        run: docker run -d --name site --memory 512m --memory-swap 512m -p 8000:8000 mapcomposer
+      - run: pip install numpy rasterio==1.5.2 requests
+      - name: Open, preview and export big sheets
+        run: python tests/small_server.py http://127.0.0.1:8000
+      - name: The server must not have been stopped for memory
+        if: always()
+        run: |
+          docker logs site
+          test "$(docker inspect -f '{{.State.OOMKilled}} {{.State.Running}} {{.RestartCount}}' site)" = "false true 0"
+
+  windows:
+    name: Windows tool and website (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-web.txt -r requirements-test.txt
+      - run: python -m pytest tests -q -rs
+      - name: Self-test of the map engine
+        shell: pwsh
+        run: |
+          python MapComposer.py --selftest selftest.txt
+          $code = $LASTEXITCODE
+          Get-Content selftest.txt
+          exit $code

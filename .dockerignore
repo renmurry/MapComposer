@@ -4,3 +4,6 @@ build
 dist
 tests
 *.zip
+.pytest_cache
+.github
+.mplconfig

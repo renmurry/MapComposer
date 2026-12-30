@@ -54,7 +54,8 @@ each comes with its own colours, and any theme can be used with any layout.
 
 What every layout takes care of:
 
-- Works in landscape and portrait, on A4 to A1. No text is printed smaller than 5 points.
+- Works in landscape and portrait, on A4 to A1. No text around the map, and no area name on it, is printed smaller
+  than 5 points.
 - Long titles break into balanced lines and shrink a little; the map makes room. Long legends go into columns and get more
   space. If something still cannot fit, the map notes say so.
 - Parts that stand on the map keep clear of the data: the map moves aside or takes the next smaller scale. On a photo they
@@ -86,6 +87,9 @@ small picture in the menu.
   (natural breaks, quantile or equal interval, 3-9 classes) for polygons, lines and points.
 - **Label** writes a field on the map: inside polygons, beside points, and **along lines** for road and
   stream names (repeated on long lines, not crowded).
+- **Areas such as wards or states**: names stand inside their own area, clear of the border, and shrink a little if they must.
+  When every area is named, the colours only tell neighbours apart, so the legend shows just the border line. When some areas
+  are too small to name, the legend lists each area with its colour (up to 15). Coloured by a field, the legend lists its values.
 - **Layer order**: move rows with ▲▼; tick *Draw layers in table order* (top row is drawn on top).
 - Several ortho tiles in one folder are joined into one seamless image.
 

@@ -27,6 +27,7 @@ from .choices import PAPERS, POSITIONING
 from .place import place_line, fill_text
 from . import classify as cl
 from .largefiles import for_display
+from .labelling import place_names, needs_key
 from .drawing import (show_rgba, stretch_to_bytes, with_alpha, ramp_to_rgba, fill_polygons, outline_polygons,
                       draw_lines, draw_overview, relief_rgba, point_xy, MANY_SHAPES)
 from .projection import pick_map_crs, stretch, to_lonlat, MAX_STRETCH
@@ -782,21 +783,7 @@ def _draw_vector(ax, v, g, g_full, legend, c, zbase):
         sty = cmap[u] if cmap else {}
         kinds = set(t.replace("Multi", "") for t in sub.geom_type)
         if role == "Admin":
-            edge = th["admin_edge_plain"] if plain else rs["edge"]
-            lwid = rs["width"] * S
-            if plain:
-                pal = th["soft"]
-                if len(sub) <= MANY_SHAPES:
-                    cols = [pal[k % len(pal)] for k in range(len(sub))]
-                    sub.plot(ax=ax, color=cols, alpha=0.9, edgecolor="none", zorder=zbase)
-                else:
-                    for k in range(len(pal)):
-                        fill_polygons(ax, sub.iloc[k::len(pal)], pal[k], 0.9, zbase)
-            outline_polygons(ax, sub, edge, lwid, zbase + 0.2,
-                             path_effects=None if plain else [pe.withStroke(linewidth=lwid + 1.8 * S, foreground=rs["halo"])])
-            lab = pretty(u) if u else pretty(lyr.name)
-            legend.append(dict(kind="patch", label=lab, fc=th["soft"][1] if plain else "none", ec=edge, lw=lwid,
-                               halo=None if plain else rs["halo"]))
+            _draw_admin(ax, v, g, sub, u, uniq.index(u), cls is not None, sty, legend, c, rs, zbase)
             continue
         col = sty.get("color") or rs.get("color") or rs.get("edge") or "#b6ff3b"
         width = (sty.get("width") or rs.get("width", 1.6)) * S
@@ -837,7 +824,7 @@ def _labels_for(ax, v, g, c, zbase):
     if f not in g.columns:
         return
     if "Polygon" in kinds and c["T"]["labels"].get("Admin", True):
-        _poly_labels(ax, g, f, c, zbase)
+        _poly_labels(ax, v, g, c)
     elif "LineString" in kinds:
         _line_labels(ax, g, f, c, italic=(role == "Drainage"), zbase=zbase)
     elif "Point" in kinds and c["T"]["labels"].get("Points", True):
@@ -861,19 +848,61 @@ def _labels_for(ax, v, g, c, zbase):
             c["warn"].append(f"{v['layer'].name}: {left_off:,} label(s) left off where points are too close together")
 
 
-def _poly_labels(ax, g, field_, c, zbase):
-    th, S, pg, plain, mpp = c["th"], c["S"], c["pg"], c["plain"], c["mpp"]
-    for t, geom in zip(g[field_], g.geometry):
-        if t is None or str(t) in ("", "nan", "None"):
-            continue
-        area_mm2 = geom.area / (mpp * mpp)
-        if area_mm2 < 40:
-            continue
-        fs = min(10.0, max(5.0, math.sqrt(area_mm2) / 5.5))
-        p = geom.representative_point()
-        ax.text(p.x, p.y, textwrap.fill(str(t), 16), ha="center", va="center", fontsize=pg.fs(fs),
-                color=th["label_plain"] if plain else "white", fontweight="bold", zorder=60,
-                path_effects=_halo(2.4 * S, th["label_halo_plain"] if plain else "#000"))
+def _area_names(v, g, c):
+    """Where each area's name goes (one entry per row of g, None = no name on the map). Worked out once per layer."""
+    f = v["label_field"]
+    if not f or f not in g.columns or not c["T"]["labels"].get("Admin", True):
+        return [None] * len(g)
+    done = c.setdefault("names", {})
+    if id(v) not in done:
+        done[id(v)] = place_names(g[f], g.geometry.values, c["frame"], c["mpp"], c["S"], c["th"].get("font", "DejaVu Sans"))
+    return done[id(v)]
+
+
+def _poly_labels(ax, v, g, c):
+    th, S, pg, plain = c["th"], c["S"], c["pg"], c["plain"]
+    left_off = sum(1 for spot, t in zip(_area_names(v, g, c), g[v["label_field"]]) if spot is None and str(t) not in ("", "nan", "None"))
+    if left_off and id(v) not in c.get("listed", ()):
+        c["warn"].append(f"{v['layer'].name}: {left_off:,} name(s) left off where the area is too small on this paper")
+    for spot in _area_names(v, g, c):
+        if spot:
+            ax.text(spot["x"], spot["y"], spot["text"], ha="center", va="center", fontsize=pg.fs(spot["size"]),
+                    color=th["label_plain"] if plain else "white", fontweight="bold", zorder=60,
+                    path_effects=_halo(2.4 * S, th["label_halo_plain"] if plain else "#000"))
+
+
+def _draw_admin(ax, v, g, sub, value, k, by_field, sty, legend, c, rs, zbase):
+    """Wards, villages, districts. Coloured by a field: one colour per value, and the legend lists them. Otherwise the
+    colours only tell neighbours apart: the names on the map say which is which, so the legend shows just the border
+    line. When some names do not fit on the map, the legend lists every area with its colour instead."""
+    th, S, plain = c["th"], c["S"], c["plain"]
+    edge, lwid, name = th["admin_edge_plain"] if plain else rs["edge"], rs["width"] * S, pretty(v["layer"].name)
+    pal, entries = th["soft"], []
+    if by_field:
+        shade = pal[k % len(pal)]
+        for _ in range(k // len(pal)):                          # more values than colours: go on with darker ones
+            shade = matplotlib.colors.to_hex([x * 0.8 for x in to_rgb(shade)])
+        if plain:
+            fill_polygons(ax, sub, shade, 0.9, zbase)
+        else:
+            edge = sty.get("color") or edge
+        entries = [dict(label=pretty(value), fc=shade if plain else "none")]
+    elif plain:
+        f = v["label_field"]
+        names = g[f].astype(str).tolist() if f and f in g.columns else [""] * len(g)
+        code = pd.factorize(pd.Series(names))[0] if any(names) else np.arange(len(g))       # same name, same colour
+        for i in range(min(len(pal), code.max() + 1)):
+            fill_polygons(ax, sub[code % len(pal) == i], pal[i], 0.9, zbase)
+        spots = _area_names(v, g, c)
+        if needs_key(names, spots, len(pal)):
+            first = {n: i for n, i in zip(names, code)}
+            c["listed"] = c.get("listed", set()) | {id(v)}
+            entries = [dict(kind="header", label=name)] + [dict(label=n, fc=pal[first[n]]) for n in sorted(first, key=_nat)]
+    outline_polygons(ax, sub, edge, lwid, zbase + 0.2,
+                     path_effects=None if plain else [pe.withStroke(linewidth=lwid + 1.8 * S, foreground=rs["halo"])])
+    for e in entries or [dict(label=name, fc="none")]:
+        legend.append({**dict(kind="patch", ec=edge, lw=lwid, alpha=0.9, halo=None if plain else rs["halo"]), **e,
+                       **({"group": True} if len(entries) > 1 else {})})
 
 
 def _line_labels(ax, g, field_, c, italic=False, zbase=10):

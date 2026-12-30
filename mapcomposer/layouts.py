@@ -24,6 +24,7 @@ from shapely.geometry import box as sbox
 
 from . import textfit as tf
 from .elements import BASE, ELEMENTS, HEADED, TEXT_ELEMENTS, Content, Pen, content_width, contrast, head_h, legend_fit, mix, need, readable
+from .labelling import LEAST_MM2, needs_key
 from .paths import resource
 from .styles import load_themes
 
@@ -482,7 +483,7 @@ def _uniq(layer, field_, cap=61):
     return [str(x) for x in layer.gdf[field_].astype(str).unique()[:cap]]
 
 
-def _guess(job, plots, vectors, rasters, crs, bounds):
+def _guess(job, pg, plots, vectors, gdfs, rasters, crs, bounds):
     """Legend entries and table rows expected on this map, before anything is drawn. Only has to be close: it
     decides how much room the map leaves; the final boxes use the real entries."""
     from .compose import _graduated
@@ -508,7 +509,7 @@ def _guess(job, plots, vectors, rasters, crs, bounds):
             rows += names
     if any(r["role"] == "Elevation" for r in rasters) and (T["contours"]["default"] if job.contours is None else job.contours):
         labels.append("Contour (100 m)")
-    for v in vectors:
+    for i, v in enumerate(vectors):
         if v["role"] == "Boundary":
             continue
         lyr, sf = v["layer"], v["style_field"]
@@ -519,6 +520,12 @@ def _guess(job, plots, vectors, rasters, crs, bounds):
         else:
             got = [pretty(u) for u in _uniq(lyr, sf)] if sf and sf in lyr.gdf.columns else [pretty(lyr.name)]
             labels += got
+            f = v["label_field"]
+            if v["role"] == "Admin" and not sf and f and f in lyr.gdf.columns and not basemap:       # see compose._draw_admin
+                side = max((bounds[2] - bounds[0]) / (pg.W * pg.S * 0.65), (bounds[3] - bounds[1]) / (pg.H * pg.S * 0.7))
+                fits = gdfs[i].geometry.area.values / side ** 2 >= LEAST_MM2
+                if needs_key(lyr.gdf[f].tolist(), fits, 15):
+                    labels += _uniq(lyr, f)
         if T["stats"] == "admin_areas" and v["role"] == "Admin":
             rows += [""] * len(lyr)
         elif (T["stats"] == "class_areas" and v["role"] == "Thematic") or (T["stats"] == "network_lengths" and v["role"] in ("Road", "Drainage")):
@@ -552,7 +559,7 @@ def start(job, th, pg, title, subtitle, vals, plots, vectors, gdfs, rasters, crs
     if job.layout not in LAYOUTS:
         raise ValueError(f"Unknown layout '{job.layout}'")
     edits = clean_edits(job.edits)
-    legend, cbar, rows = _guess(job, plots, vectors, rasters, crs, bounds)
+    legend, cbar, rows = _guess(job, pg, plots, vectors, gdfs, rasters, crs, bounds)
     notes = ["Coordinate system: WGS 84 / UTM zone 46N (EPSG:32646) - chosen automatically"] * min(3, len(job.template["notes"]))
     notes += [f"North arrow shows grid north  |  Map date: {job.map_date}"]
     C = _content(job, title, subtitle, vals, notes, legend, cbar, "AREAS" if rows else "", rows, edits, (pg.paper, job.scale or 50000, job.map_date))

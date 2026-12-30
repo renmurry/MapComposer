@@ -52,8 +52,8 @@ def visit(name, data):
     j = wait(requests.post(f"{BASE}/api/sessions", files=[("files", (name, io.BytesIO(data)))], timeout=60), f"{name} open")
     sid = j["session"]
     assert j["layers"], j["warnings"]
-    wait(requests.post(f"{BASE}/api/sessions/{sid}/preview", json=dict(map=dict(paper="A3")), timeout=20), f"{name} preview")
-    r = wait(requests.post(f"{BASE}/api/sessions/{sid}/export", json=dict(map=dict(paper="A3")), timeout=20), f"{name} export A3")
+    wait(requests.post(f"{BASE}/api/sessions/{sid}/preview", json=dict(map=dict(paper="A3", layout="side_panel")), timeout=20), f"{name} preview")
+    r = wait(requests.post(f"{BASE}/api/sessions/{sid}/export", json=dict(map=dict(paper="A3", layout="engineering")), timeout=20), f"{name} export A3")
     for f in r["files"]:
         got = requests.get(BASE + f["url"], timeout=60)
         assert got.status_code == 200 and got.content[:4] in (b"%PDF", b"\x89PNG"), f

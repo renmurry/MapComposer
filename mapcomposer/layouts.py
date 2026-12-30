@@ -237,12 +237,11 @@ class Plan:
             for r in real:
                 hs[id(r)] *= f
         spare = max(0.0, h - gaps() - sum(hs[id(r)] for r in real))
-        if anchor == "top" and "~" not in rows:
-            for name in ("locator", "legend"):                  # a boxed legend may grow, so the column ends level
-                for r in real:
-                    if spare > 0 and any(e == name for e, _ in r) and (name == "locator" or self.style(name).get("border")):
-                        add = min(spare, dims[id(r)][2] - hs[id(r)])
-                        hs[id(r)] += add; spare -= add
+        if anchor == "top" and ("~" not in rows or self.id == "side_panel"):
+            for r in real:                                      # the location map may grow
+                if spare > 0 and any(e == "locator" for e, _ in r):
+                    add = min(spare, dims[id(r)][2] - hs[id(r)])
+                    hs[id(r)] += add; spare -= add
         top = y + h if anchor == "top" else y + h - spare
         if anchor == "middle":
             top = y + h - spare / 2
@@ -706,7 +705,7 @@ def _side_panel(p):
     p.hide("info")
     if p.land:
         p.map(20, 17, W - 141, H - 31)
-        p.stack(["title", "subtitle", "locator", "legend", "stats", (("north", 0.2), ("scale", 0.8)), "notes", "credit"],
+        p.stack(["title", "subtitle", "locator", "legend", "stats", "~", (("north", 0.2), ("scale", 0.8)), "notes", "credit"],
                 W - 114, 8, 104, H - 22)
     else:
         p.look("title", size=20)
@@ -795,7 +794,7 @@ def _bottom_strip(p):
         rowh = 62 if p.land else 54
         rows.append(p.legend_room((W - 12) * share - 10, rowh - 9, 105) + 9 if share else rowh)
     top = 6 + sum(rows)
-    p.map(13, top + 6, W - 24, H - top - 18, margin=11)
+    p.map(13, top + 6, W - 24, H - top - 18, margin=8)
     for r, (ln, rowh) in enumerate(zip(lines, rows)):
         y = top - sum(rows[:r + 1])
         p.rule(6, y + rowh, W - 6, y + rowh, color="accent" if r == 0 else "panel_edge", lw=2.2 if r == 0 else 0.6)
@@ -829,7 +828,7 @@ def _topo_sheet(p):
     lw = (x1 - x0) * 0.32 if p.land else (x1 - x0 - 12) / 2
     base = p.legend_room(lw, 43 if p.land else 69, 110) + 13
     p.rect(x0, base, x1 - x0, y - 2 - base, color="map_edge", outline=True, lw=2.0)
-    p.map(x0 + 6, base + 6, x1 - x0 - 12, y - 2 - base - 12, margin=11, line=0.8)
+    p.map(x0 + 6, base + 6, x1 - x0 - 12, y - 2 - base - 12, margin=8, line=0.8)
     if p.land:
         cw, h = lw, base - 13
         p.stack(["legend"], x0, 8, cw, h, prefer_h=h - 9)
@@ -912,7 +911,7 @@ def _atlas_plate(p):
     tw = content_width("title", p.C, p.style("title"), maxw, p.floor) if p.on("title") else 0
     th = p.need("title", tw)[1] if p.on("title") else 0
     top = H - 17 - th / 2
-    p.map(19, base, W - 38, top - base, margin=11, line=1.8)
+    p.map(19, base, W - 38, top - base, margin=8, line=1.8)
     if p.on("title"):
         p.put("title", (W - tw) / 2, top - th / 2, tw, th, True)
     if p.on("north"):

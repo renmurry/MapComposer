@@ -129,18 +129,28 @@ Nothing is changed in your files; it only tells you.
 
 ## The test website
 
-A small web server on top of the shared core. The page is plain on purpose: its look lives in one file
-(`webapp/static/style.css`), so a new design can be dropped in without touching how it works.
+A small web server on top of the shared core, laid out like a desktop GIS (the *Atlas Pro* look): menu bar
+and toolbar on top, **Layers** and **Browser** on the left, the map sheet in the middle, **Properties** and the
+**Data check** on the right, and a status bar with the map's coordinate system, scale and check result.
+All of its look lives in one file, `webapp/static/style.css`.
 
 **What you can do on it**
 
-1. **Bring your data**: drop files or a zip, pick a whole folder, try a built-in sample, or paste a link to a
-   Cloud Optimized GeoTIFF.
-2. **Check it**: filter rasters and vectors, set each layer's role, colour field (categories or graduated
-   classes), label field and drawing order, and read the quality check.
-3. **Compose**: map type (the best guess has a ★), style (Classic, Atlas, Night, Minimal, Blueprint), title,
-   subtitle, prepared by, data source, paper size, orientation, scale.
-4. **Your map**: a quick preview, then a PDF and a PNG to download.
+1. **Bring your data**: *Add files* (or drop them on the sheet), *Add folder*, *Add link* for a Cloud Optimized
+   GeoTIFF, or *Sample* to try it in two clicks.
+2. **Pick from a folder**: *Add folder* / *Choose folder* shows the folder as a tree you can open and close, with each
+   file's size and last-modified date. Map files are ticked for you; untick what you don't want and press
+   *Add ticked files*. Nothing is uploaded before that. The pieces that travel together go along by themselves
+   (a shapefile's .shx/.dbf/.prj, a GeoTIFF's world file, a raster's class-name CSV, a whole .gdb folder).
+   Use *Raster* / *Vector* to filter the tree and the layers. Folder picking works in Chrome and Edge. Browsers
+   only tell a web page a file's size and last-modified date, not when it was first copied to the PC.
+3. **Check it**: the data check runs by itself; problems show as badges on the layers and in the Data check panel.
+4. **Compose**: click a layer to set its role, colour field (categories or graduated classes), labels and band
+   combination; change the drawing order with ▲▼. Map types that **fit your data** come first in the list (a DEM brings
+   *Terrain*, wards bring *Admin / ward map*, roads and rivers bring *Network*, a classified raster brings
+   *Thematic*), and the others stay one click away. Set title, style, page size, orientation and scale; the
+   preview redraws itself.
+5. **Export**: a print-ready PDF and PNG to download.
 
 **Run it on your own PC** (Windows, in a terminal opened in the repo folder):
 
@@ -225,9 +235,44 @@ The tests compose every sample, feed the quality check broken data on purpose (a
 with no coordinate system, UTM numbers pretending to be lat/long), and poke the website: uploads, zips with
 sneaky paths, the size cap, and links to private addresses, which it refuses.
 
+## Putting it online (Render, free plan)
+
+`render.yaml` in this branch tells Render how to run the site on its **free plan**. The free plan costs nothing,
+with limits worth knowing:
+
+- 512 MB memory and 0.1 CPU, so maps draw more slowly than on your PC.
+- It sleeps after 15 minutes without visitors; the next visitor waits about a minute while it wakes.
+- Uploads and made maps are wiped whenever it restarts (fine for a test site).
+- That is why the online settings are smaller: A4/A3 only, 200 dpi, 50 MB uploads. Bigger jobs: Windows tool.
+
+Steps (the account and the clicks are yours):
+
+1. Go to render.com and sign up (signing in with GitHub is easiest).
+2. In the Render dashboard, click **New**, then **Blueprint**.
+3. Give Render access to GitHub if it asks, and pick the **MapComposer** repository.
+4. Choose the branch **web-core-preview**, and type a Blueprint name such as *mapcomposer*.
+5. Render lists what it will create: one web service called *mapcomposer*. If it asks for a plan, choose **Free**.
+6. Click **Deploy Blueprint** and wait until Render says the service is live.
+7. Open the `onrender.com` link Render shows. That is the live test site.
+
+After that, every push to `web-core-preview` updates the site by itself.
+
+## Advanced options (planned, not built yet)
+
+Kept out of the way so the everyday map stays simple. Each will appear only when the data it needs is loaded:
+
+- **3D views**: terrain in 3D from a DEM/DSM, with an ortho or land-use layer draped over it, and buildings raised
+  from a height field.
+- **Tables and documents**: Excel/CSV tables joined to a layer by a shared field (e.g. ward population onto wards),
+  XML files (metadata, survey exports) read into attributes, and facts pulled from PDF or Word reports.
+- **Visualisation**: charts beside the map (class areas, population by ward), heat maps for points, and
+  side-by-side before/after maps.
+- **Analytics**: accuracy assessment for classified rasters (confusion matrix, kappa), change between two dates,
+  slope and aspect from a DEM.
+
 ## Coming next
 
-- Editable legend titles and per-class colours from the website
+- Editable legend titles and per-class colours
 - Vector tiles for huge layers
-- Analytics, accuracy assessment and charts
-- The Windows tool rebuilt on top of this same core, with a fresh look
+- The Advanced options above, one at a time
+- The Windows tool rebuilt on top of this same core, with the same look

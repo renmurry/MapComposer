@@ -3,103 +3,174 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MapComposer · test site</title>
+  <title>MapComposer</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand">Map<b>Composer</b> <span class="tag">test site</span></div>
-  <div class="hint">Data in, a print-ready map out. Nothing leaves this server, and uploads are deleted after a few hours.</div>
-</header>
+<div class="app">
 
-<main>
-  <!-- 1. data -->
-  <section class="step" id="step-data">
-    <h2><span class="num">1</span> Bring your data</h2>
-    <div id="drop" class="drop">
-      <p><b>Drop files or a zip here</b>, or</p>
-      <div class="row">
-        <label class="btn">Pick files<input type="file" id="pick-files" multiple hidden></label>
-        <label class="btn">Pick a folder<input type="file" id="pick-folder" webkitdirectory multiple hidden></label>
+  <!-- menu bar -->
+  <header class="menubar">
+    <span class="brand">MapComposer</span>
+    <span class="tag">test site</span>
+    <span class="spacer"></span>
+    <span id="doc-state" class="muted">No data yet</span>
+    <button class="btn primary" id="export-top" disabled>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 20h16"/></svg>Export
+    </button>
+  </header>
+
+  <!-- toolbar -->
+  <nav class="toolbar" aria-label="Tools">
+    <label class="tool" title="Add files or a zip">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add files</span>
+      <input type="file" id="pick-files" multiple hidden>
+    </label>
+    <label class="tool" title="Add a whole folder">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></svg><span>Add folder</span>
+      <input type="file" id="pick-folder" webkitdirectory multiple hidden>
+    </label>
+    <button class="tool" id="tool-link" title="Add a raster by https link">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg><span>Add link</span>
+    </button>
+    <button class="tool" id="tool-sample" title="Load sample data">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6l8-3 8 3-8 3zM4 12l8 3 8-3M4 18l8 3 8-3"/></svg><span>Sample</span>
+    </button>
+    <span class="sep"></span>
+    <button class="tool" id="tool-check" disabled title="Run the quality check again">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg><span>Check data</span>
+    </button>
+    <button class="tool" id="tool-preview" disabled title="Draw the map again">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 15l5-5 4 4 3-3 4 4"/></svg><span>Preview</span>
+    </button>
+    <button class="tool" id="tool-export" disabled title="Make the PDF and PNG">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 13h6M9 17h6"/></svg><span>PDF + PNG</span>
+    </button>
+  </nav>
+
+  <!-- small rows for link and sample -->
+  <div class="strip" id="link-strip" hidden>
+    <label for="link">Raster link</label>
+    <input type="url" id="link" placeholder="https://.../my_ortho_cog.tif">
+    <button class="btn" id="add-link">Add</button>
+    <span class="muted small">A Cloud Optimized GeoTIFF link skips the upload limit: only the part on your map is read.</span>
+  </div>
+  <div class="strip" id="sample-strip" hidden>
+    <label for="sample">Sample</label>
+    <select id="sample"></select>
+    <button class="btn" id="load-sample">Load</button>
+    <span class="muted small">Small public datasets from Nagaland and North East India.</span>
+  </div>
+  <div class="strip error" id="error" role="alert" hidden></div>
+  <div class="strip note" id="notes" hidden></div>
+
+  <div class="work">
+    <!-- left: layers + browser -->
+    <aside class="panel left">
+      <section>
+        <h3>Layers</h3>
+        <ul id="layers" class="layers"><li class="muted small">No layers yet.</li></ul>
+      </section>
+      <section>
+        <h3>Browser</h3>
+        <div class="row2">
+          <label class="btn outline">Choose folder<input type="file" id="pick-folder-2" webkitdirectory multiple hidden></label>
+          <label class="btn dashed" id="drop">Drop files<input type="file" id="pick-files-2" multiple hidden></label>
+        </div>
+        <div class="chips" role="group" aria-label="Filter">
+          <button class="chip on" data-filter="all">All</button>
+          <button class="chip" data-filter="raster">Raster</button>
+          <button class="chip" data-filter="vector">Vector</button>
+        </div>
+        <div id="tree-wrap" hidden>
+          <div class="tree-bar"><span id="tree-root" class="fn"></span></div>
+          <ul id="tree" class="tree"></ul>
+          <div class="tree-bar">
+            <button class="linkbtn" id="tree-all">Tick all map files</button>
+            <button class="linkbtn" id="tree-none">Untick all</button>
+          </div>
+          <button class="btn primary" id="tree-add">Add ticked files</button>
+        </div>
+        <ul id="files" class="files"></ul>
+        <p class="muted small">Upload limit <span id="max-mb">?</span> MB. Shapefiles need .shp, .shx, .dbf and .prj together.</p>
+      </section>
+    </aside>
+
+    <!-- centre: the sheet -->
+    <main class="canvas">
+      <div class="ruler-top" aria-hidden="true"><span>0</span><span>5</span><span>10</span><span>15</span><span>20</span><span>25</span><span>30</span><span>35</span><span>40</span></div>
+      <div class="canvas-body">
+        <div class="ruler-left" aria-hidden="true"></div>
+        <div class="stage" id="stage">
+          <div class="sheet empty" id="sheet">
+            <div class="welcome" id="welcome">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg>
+              <p class="big">Drop GIS files here</p>
+              <p class="muted">Shapefile, GeoPackage, KML, GeoJSON, CSV points, GeoTIFF, DEM, a zip or a whole folder.<br>
+                Or press <b>Sample</b> in the toolbar to try it in two clicks.</p>
+            </div>
+            <img id="preview" alt="Map preview" hidden>
+            <div class="busy" id="busy" hidden><span class="spinner"></span><span id="busy-text">Working…</span></div>
+          </div>
+          <div id="downloads" class="downloads"></div>
+        </div>
       </div>
-      <p class="small">Shapefiles need their .shp, .shx, .dbf and .prj together (a zip or a folder is easiest).
-        Upload limit: <span id="max-mb">?</span> MB.</p>
-    </div>
-    <div class="row">
-      <span class="small">No data handy?</span>
-      <select id="sample"></select>
-      <button class="btn" id="load-sample">Try a sample</button>
-    </div>
-    <div class="row" id="link-row">
-      <input type="url" id="link" placeholder="https://.../my_ortho_cog.tif  (a Cloud Optimized GeoTIFF link)">
-      <button class="btn" id="add-link">Add raster by link</button>
-    </div>
-    <p class="small" id="link-hint">A link skips the upload limit: only the part of the image on your map is read.</p>
-    <div id="busy" class="busy" hidden>Working…</div>
-    <div id="error" class="error" hidden></div>
-  </section>
+    </main>
 
-  <!-- 2. check -->
-  <section class="step" id="step-check" hidden>
-    <h2><span class="num">2</span> Check it</h2>
-    <p id="quality-summary" class="summary"></p>
-    <div class="row filters">
-      <span class="small">Show:</span>
-      <button class="chip on" data-filter="all">All</button>
-      <button class="chip" data-filter="raster">Rasters</button>
-      <button class="chip" data-filter="vector">Vectors</button>
-    </div>
-    <div class="table-wrap">
-      <table id="layers">
-        <thead><tr>
-          <th></th><th>Layer</th><th>What it is</th><th>Role on the map</th>
-          <th>Colour by</th><th>Classes</th><th>Label with</th><th>Order</th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-    <details id="quality" open>
-      <summary>Quality check details</summary>
-      <ul id="findings"></ul>
-    </details>
-    <ul id="warnings" class="small"></ul>
-  </section>
+    <!-- right: properties -->
+    <aside class="panel right">
+      <div class="panel-title" id="props-title">Properties: Map</div>
 
-  <!-- 3. compose -->
-  <section class="step" id="step-compose" hidden>
-    <h2><span class="num">3</span> Compose</h2>
-    <div class="grid">
-      <label>Map type <select id="template"></select></label>
-      <label>Style <select id="theme"></select></label>
-      <label>Title <input id="title" placeholder="(map type default)"></label>
-      <label>Subtitle <input id="subtitle" placeholder="(map type default)"></label>
-      <label>Place / map name <input id="name"></label>
-      <label>Prepared by <input id="prepared_by"></label>
-      <label>Data source <input id="source" placeholder="e.g. Survey of India, UAV survey Dec 2026"></label>
-      <label>Paper <select id="paper"></select></label>
-      <label>Orientation <select id="orientation"><option value="">(map type default)</option>
-        <option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
-      <label>Scale <input id="scale" placeholder="Auto, or 1:5000"></label>
-      <label>Layer order <select id="layer_order"><option value="role">By role (recommended)</option>
-        <option value="table">As in the table (top row on top)</option></select></label>
-      <label>PNG quality <select id="png_dpi"></select></label>
-    </div>
-    <div class="row">
-      <button class="btn primary" id="preview-btn">Preview</button>
-      <button class="btn" id="export-btn">Make PDF + PNG</button>
-    </div>
-  </section>
+      <section id="layer-props" hidden>
+        <h3>Layer</h3>
+        <div id="layer-form"></div>
+      </section>
 
-  <!-- 4. result -->
-  <section class="step" id="step-result" hidden>
-    <h2><span class="num">4</span> Your map</h2>
-    <div id="downloads" class="row"></div>
-    <ul id="map-notes" class="small"></ul>
-    <img id="preview" alt="Map preview">
-  </section>
-</main>
+      <section>
+        <h3>Content</h3>
+        <label>Map type <select id="template"></select></label>
+        <label>Style <select id="theme"></select></label>
+        <label>Title <input id="title" placeholder="(map type default)"></label>
+        <label>Subtitle <input id="subtitle" placeholder="(map type default)"></label>
+        <label>Place / map name <input id="name"></label>
+        <label>Prepared by <input id="prepared_by"></label>
+        <label>Data source <input id="source" placeholder="e.g. UAV survey, Dec 2026"></label>
+      </section>
 
-<footer class="small">MapComposer <span id="version"></span> · Nagaland GIS &amp; Remote Sensing Centre, Kohima</footer>
+      <section>
+        <h3>Page</h3>
+        <label>Size <select id="paper"></select></label>
+        <div class="radios" role="radiogroup" aria-label="Orientation">
+          <label><input type="radio" name="orientation" value="" checked> Auto</label>
+          <label><input type="radio" name="orientation" value="landscape"> Landscape</label>
+          <label><input type="radio" name="orientation" value="portrait"> Portrait</label>
+        </div>
+        <label>Scale <input id="scale" placeholder="Auto, or 1:5000"></label>
+        <label>Layer order <select id="layer_order"><option value="role">By role (recommended)</option>
+          <option value="table">As in the Layers list</option></select></label>
+        <label>Export resolution <select id="png_dpi"></select></label>
+      </section>
+
+      <section class="check-panel">
+        <div class="check-head">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>DATA CHECK
+        </div>
+        <p id="quality-summary" class="small">Add data and the check runs by itself.</p>
+        <ul id="findings" class="findings"></ul>
+      </section>
+    </aside>
+  </div>
+
+  <!-- status bar -->
+  <footer class="statusbar">
+    <span id="st-crs">No map yet</span>
+    <span id="st-scale"></span>
+    <span id="st-layers"></span>
+    <span id="st-check"></span>
+    <span class="spacer"></span>
+    <span>Nagaland GIS &amp; Remote Sensing Centre, Kohima · MapComposer <span id="version"></span></span>
+  </footer>
+</div>
 <script src="/static/app.js"></script>
 </body>
 </html>

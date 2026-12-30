@@ -1,0 +1,25 @@
+# Render Blueprint for the MapComposer test site, on Render's free plan.
+# Free plan: 512 MB memory, 0.1 CPU, sleeps after 15 minutes without visitors,
+# uploads are wiped when it restarts. The settings below keep it inside that.
+services:
+  - type: web
+    name: mapcomposer
+    runtime: python
+    plan: free
+    region: singapore
+    branch: web-core-preview
+    buildCommand: pip install -r requirements-web.txt
+    startCommand: gunicorn webapp.server:app
+    healthCheckPath: /api/options
+    autoDeployTrigger: commit
+    envVars:
+      - key: MAPCOMPOSER_MAX_UPLOAD_MB
+        value: "50"
+      - key: MAPCOMPOSER_PAPERS
+        value: "A4,A3"
+      - key: MAPCOMPOSER_MAX_DPI
+        value: "200"
+      - key: MAPCOMPOSER_PDF_DPI
+        value: "200"
+      - key: MAPCOMPOSER_KEEP_HOURS
+        value: "2"

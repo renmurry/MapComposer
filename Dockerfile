@@ -12,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 
 WORKDIR /app
-COPY requirements-core.txt requirements-web.txt ./
+COPY requirements-core.txt requirements-web.txt gunicorn.conf.py ./
 RUN pip install --no-cache-dir -r requirements-web.txt
 
 COPY mapcomposer ./mapcomposer
@@ -22,5 +22,5 @@ COPY samples ./samples
 RUN useradd --create-home mapper
 USER mapper
 EXPOSE 8000
-# one worker process (one map drawn at a time keeps memory low), a few threads for uploads
-CMD gunicorn --workers 1 --threads 4 --timeout 180 --bind 0.0.0.0:${PORT} webapp.server:app
+# gunicorn.conf.py: one worker (one map at a time keeps memory low), a few threads for uploads
+CMD ["gunicorn", "webapp.server:app"]

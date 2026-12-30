@@ -1,4 +1,5 @@
 """Map composer: draws one map sheet from a template, a theme, rasters and vectors."""
+import gc
 import math
 import os
 import re
@@ -167,6 +168,7 @@ def compose(job: Job, preview=False, log=print):
     finally:                      # a map that fails half-way must not leave its page in memory
         for n in set(plt.get_fignums()) - open_before:
             plt.close(n)
+        gc.collect()              # a page is a web of cross-references that is only freed this way
 
 
 def _themed(job, th, preview, log):

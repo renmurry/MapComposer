@@ -69,7 +69,12 @@ def page(browser, base):
 def drawn(p):
     """Wait until a map is on the sheet and nothing is being worked on."""
     expect(p.locator("#preview")).to_be_visible(timeout=WAIT)
-    p.wait_for_function("document.querySelector('#busy').hidden && document.querySelector('#preview').naturalWidth > 500", timeout=WAIT)
+    calm, end = 0, time.time() + WAIT / 1000
+    while calm < 3 and time.time() < end:              # the preview starts a moment after a change, so look three times
+        ok = p.locator("#busy").is_hidden() and p.locator("#preview").evaluate("i => i.complete && i.naturalWidth > 500")
+        calm = calm + 1 if ok else 0
+        p.wait_for_timeout(300)
+    assert calm == 3, "no map was drawn: " + p.locator("#error").inner_text()
 
 
 def shot(p, name):

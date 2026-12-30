@@ -4,18 +4,13 @@
 services:
   - type: web
     name: mapcomposer
-    runtime: python
+    runtime: docker                      # builds the Dockerfile: the same box the tests on GitHub start with 512 MB
     plan: free
     region: singapore
     branch: web-core-preview
-    # the second step builds matplotlib's font list once, so waking up is quicker
-    buildCommand: pip install -r requirements-web.txt && python -c "import matplotlib.font_manager" && python -m compileall -q mapcomposer webapp
-    startCommand: gunicorn webapp.server:app
     healthCheckPath: /healthz
     autoDeployTrigger: checksPass        # a push goes live only after the tests on GitHub have passed
     envVars:
-      - key: MPLCONFIGDIR
-        value: /opt/render/project/src/.mplconfig
       - key: MAPCOMPOSER_MAX_UPLOAD_MB
         value: "50"
       - key: MAPCOMPOSER_PAPERS

@@ -156,3 +156,15 @@ def test_a3_ortho_needs_little_memory(tmp_path):
 def test_sixty_thousand_buildings_need_little_memory(tmp_path):
     many_buildings(60_000).to_file(tmp_path / "building.gpkg")
     assert peak_mb(tmp_path / "building.gpkg", tmp_path / "o") < 260
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_memory_stays_flat_over_many_maps(states, tmp_path):
+    def rss():
+        return int([x for x in open("/proc/self/status") if x.startswith("VmRSS")][0].split()[1]) / 1024
+    for _ in range(4):
+        core.make_map(states, core.MapRequest(paper="A4"), str(tmp_path / "x"), preview=True)
+    start = rss()
+    for _ in range(15):
+        core.make_map(states, core.MapRequest(paper="A4"), str(tmp_path / "x"), preview=True)
+    assert rss() - start < 40

@@ -8,7 +8,7 @@ workers = 1                   # must stay 1: the queue lives in this process
 threads = 16
 timeout = 120
 graceful_timeout = 25
-keepalive = 5
+keepalive = 75                # longer than the host's own connections stay idle, so none is cut mid-request
 limit_request_line = 4094
 worker_tmp_dir = "/dev/shm" if os.path.isdir("/dev/shm") else None
 

@@ -147,6 +147,9 @@ class Engine:
         if state == "too_slow":
             return (f"{doing} took longer than {self.job_seconds / 60:.0f} minutes, so it was stopped. Try a smaller area or "
                     "simpler layers, or use the Windows tool.")
+        if state == "crashed":
+            return (f"{doing} could not be processed: a file may be damaged, or too big for this site. Export the layers again "
+                    "from QGIS, or use the Windows tool.")
         log.error("job %s %s:\n%s", j.kind, j.id, value)
         return f"Something went wrong on the server while working on this. Please try again. (Code {j.id[:8]})"
 
@@ -194,7 +197,10 @@ class Engine:
             code = self.proc.exitcode if self.proc.join(5) is None else None
             log.warning("worker stopped during %s (exit code %s)", j.kind, code)
             self._stop_worker()
-            return "too_big", None
+            if code in (0, 1):                         # it never got going: a fault of the site, not of the data
+                return "broken", f"the worker ended with exit code {code}"
+            # -9: stopped by the system for its memory; above 1: some Python builds end so when memory runs out
+            return ("too_big" if code is None or code == -9 or code > 1 else "crashed"), None
         if state in ("too_big", "broken"):
             self._stop_worker()
         return state, value

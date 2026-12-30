@@ -152,3 +152,34 @@ def test_workers_do_not_pile_up(site):
         assert len(pids) == 4
         gone = [p for p in pids if p != site.server.engine.proc.pid]
         assert not any(os.path.exists(f"/proc/{p}") for p in gone)
+
+
+def test_memory_errors_are_recognised():
+    from webapp.jobs import _out_of_memory
+    gdal = RuntimeError("Read failed. See previous exception for details.")
+    gdal.__cause__ = RuntimeError("gdalrasterblock.cpp, 1064: cannot allocate 65536 bytes")
+    for e in (MemoryError(), RuntimeError("std::bad_alloc"), gdal):
+        assert _out_of_memory(e)
+    assert not _out_of_memory(ValueError("Scale must be a number"))
+
+
+def test_unchecked_gdal_reads_nothing(tmp_path, monkeypatch):
+    """If a driver nobody has looked at is active, the worker refuses to work (fail closed)."""
+    from webapp import jobs
+    monkeypatch.setattr(jobs, "OPEN_DOORS", ["NEW"])
+    d = session(tmp_path, "s")
+
+    class Conn:
+        sent = []
+        asks = iter([("open", str(d), {})])
+
+        def recv(self):
+            try:
+                return next(self.asks)
+            except StopIteration:
+                raise EOFError
+
+        def send(self, x):
+            self.sent.append(x)
+    jobs.serve(Conn(), {})
+    assert Conn.sent[0][0] == "broken" and "nobody has checked" in Conn.sent[0][1]

@@ -1,6 +1,6 @@
 # MapComposer website in a box. Works on any host that runs Docker images.
 # The defaults below fit a small free server (512 MB memory); raise them on a bigger one.
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/app/.mplconfig \
@@ -16,6 +16,8 @@ ENV PYTHONUNBUFFERED=1 \
     PORT=8000
 
 WORKDIR /app
+# the only system library the GIS packages expect from the outside
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 && rm -rf /var/lib/apt/lists/*
 COPY requirements-core.txt requirements-web.txt gunicorn.conf.py ./
 RUN pip install --no-cache-dir -r requirements-web.txt
 

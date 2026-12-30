@@ -2,7 +2,8 @@
 
 The web server never opens a GIS file itself. It sends small job messages to a process running `serve()`. If a file
 is broken, too big or hostile, only this process stops; the site stays up and tells the person what happened.
-`lockdown.apply()` must have been called before this module is imported (engine.py does).
+The safety switches in lockdown.py are set here, before GDAL is loaded, so no caller can forget them. If a door is
+still open (a GDAL version nobody has checked), `serve()` refuses to read anything.
 """
 import glob
 import json
@@ -13,17 +14,20 @@ import sys
 import time
 import traceback
 
-import rasterio
+from . import lockdown
 
-from mapcomposer import core
-from mapcomposer.io_raster import find_rasters
-from mapcomposer.io_vector import find_vectors
-from mapcomposer.largefiles import add_overviews
-from mapcomposer.styles import load_fonts
+lockdown.apply(os.environ.get("MAPCOMPOSER_ALLOW_LINKS", "0") == "1")
 
-from .lockdown import refuse_file
+import rasterio                                                         # noqa: E402
+
+from mapcomposer import core                                            # noqa: E402
+from mapcomposer.io_raster import find_rasters                          # noqa: E402
+from mapcomposer.io_vector import find_vectors                          # noqa: E402
+from mapcomposer.largefiles import add_overviews                        # noqa: E402
+from mapcomposer.styles import load_fonts                               # noqa: E402
 
 load_fonts()
+OPEN_DOORS = lockdown.unexpected_drivers()
 
 BIG_PIXELS = 12_000_000       # a GeoTIFF above this gets overviews once, so every later read is quick
 LAYER_KEYS = ("role", "style_field", "label_field", "classify", "classes", "bands", "order")
@@ -63,7 +67,7 @@ def screen_files(data, limits):
             if f.lower() in ("thumbs.db", "desktop.ini", ".ds_store"):
                 os.remove(p)
                 continue
-            why = refuse_file(p)
+            why = lockdown.refuse_file(p)
             if why:
                 os.remove(p)
                 notes.append(f"{f} was left out: {why}.")
@@ -238,6 +242,16 @@ def _limit_memory(mb):
         pass
 
 
+def _out_of_memory(e):
+    """GDAL and matplotlib report a lack of memory in their own words, sometimes as the cause of another error."""
+    seen = 0
+    while e is not None and seen < 10:
+        if isinstance(e, MemoryError) or re.search(r"bad_alloc|out of memory|cannot allocate|not enough memory|OutOfMemory", f"{type(e).__name__} {e}", re.I):
+            return True
+        e, seen = e.__cause__ or e.__context__, seen + 1
+    return False
+
+
 def serve(conn, limits):
     """Answer jobs until the server hangs up. Messages: (kind, session folder, body) -> (state, value)."""
     _limit_memory(limits.get("job_mb"))
@@ -248,6 +262,8 @@ def serve(conn, limits):
         except (EOFError, OSError):
             return
         try:
+            if OPEN_DOORS:
+                raise RuntimeError(f"GDAL drivers that nobody has checked are active: {OPEN_DOORS}. See webapp/lockdown.py")
             if not os.path.isdir(os.path.join(folder, "data")):
                 current = None
                 raise ValueError("This upload has already been deleted from the server. Add the files again.")
@@ -258,9 +274,12 @@ def serve(conn, limits):
             current = None
             answer = ("too_big", None)
         except ValueError as e:
-            answer = ("failed", plain(e, folder))
+            if _out_of_memory(e):
+                current, answer = None, ("too_big", None)
+            else:
+                answer = ("failed", plain(e, folder))
         except Exception as e:
-            if "bad_alloc" in str(e) or "memory" in str(e).lower():
+            if _out_of_memory(e):
                 current, answer = None, ("too_big", None)
             else:
                 answer = ("broken", traceback.format_exc())

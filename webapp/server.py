@@ -66,8 +66,9 @@ app.config["MAX_FORM_MEMORY_SIZE"] = 2_000_000
 engine = Engine(**limits_from_env())
 
 _SID = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-_uploading = threading.BoundedSemaphore(4)     # uploads at the same time; other requests keep their own threads
+_uploading = threading.BoundedSemaphore(6)     # uploads at the same time; other requests keep their own threads
 _recent, _recent_lock = {}, threading.Lock()   # visitor -> times of their latest uploads
+_sending = {}                                  # visitor -> uploads under way
 _cleaner_started = threading.Event()
 
 
@@ -167,6 +168,13 @@ def _fair_use():
         if len(times) >= UPLOADS_PER_10_MIN:
             raise UserError("That is a lot of uploads in a short time. Please wait a few minutes and try again.", 429)
         _recent[who] = times + [now]
+
+
+def _done_sending(who):
+    with _recent_lock:
+        _sending[who] = _sending.get(who, 1) - 1
+        if _sending[who] <= 0:
+            del _sending[who]
 
 
 def _new_session(name):
@@ -390,7 +398,13 @@ def api_upload():
     if size > app.config["MAX_CONTENT_LENGTH"]:
         return _too_big(None)
     cleanup(need_mb=size / 1e6 * 2 + 20)
+    who = _visitor()
+    with _recent_lock:
+        if _sending.get(who, 0) >= 3:
+            raise UserError("You are already sending files. Let that finish first.", 429)
+        _sending[who] = _sending.get(who, 0) + 1
     if not _uploading.acquire(timeout=5):
+        _done_sending(who)
         raise UserError("Several people are uploading right now. Please try again in a minute.", 503)
     sock, d = request.environ.get("gunicorn.socket"), None
     try:
@@ -429,6 +443,7 @@ def api_upload():
         if sock is not None:
             sock.settimeout(None)
         _uploading.release()
+        _done_sending(who)
 
 
 @app.post("/api/sessions/sample/<name>")

@@ -1,0 +1,62 @@
+/* MapComposer test site. Plain on purpose: to reskin, change the variables below
+   (or replace this file) - the page and app.js do not depend on any look. */
+:root {
+  --bg: #f6f5f1;
+  --panel: #ffffff;
+  --text: #1d2430;
+  --muted: #6b7280;
+  --line: #e3e1da;
+  --accent: #1f3a5f;
+  --accent-text: #ffffff;
+  --ok: #2e7d32;
+  --info: #1565c0;
+  --warning: #b26a00;
+  --error: #c62828;
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 var(--font); }
+.top { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; padding: 14px 20px;
+       background: var(--accent); color: var(--accent-text); }
+.brand { font-size: 20px; }
+.tag { font-size: 12px; opacity: .75; margin-left: 6px; }
+.hint { font-size: 13px; opacity: .85; }
+main { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; margin: 14px 0; }
+h2 { margin: 0 0 12px; font-size: 18px; }
+.num { display: inline-block; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+       text-align: center; line-height: 26px; font-size: 14px; margin-right: 6px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.small { font-size: 13px; color: var(--muted); }
+.drop { border: 2px dashed var(--line); border-radius: var(--radius); padding: 18px; text-align: center; }
+.drop .row { justify-content: center; }
+.drop.over { border-color: var(--accent); background: #eef2f7; }
+.btn { display: inline-block; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: var(--radius);
+       padding: 7px 14px; cursor: pointer; font: inherit; }
+.btn.primary { background: var(--accent); color: var(--accent-text); }
+.btn:disabled { opacity: .5; cursor: wait; }
+input, select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--text); max-width: 100%; }
+#link { flex: 1; min-width: 260px; }
+.busy { color: var(--accent); margin-top: 8px; }
+.error { color: var(--error); margin-top: 8px; white-space: pre-wrap; }
+.summary { font-weight: 600; }
+.chip { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 3px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+td select { max-width: 160px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.lv-ok { background: var(--ok); } .lv-info { background: var(--info); }
+.lv-warning { background: var(--warning); } .lv-error { background: var(--error); }
+.badge { font-size: 11px; text-transform: uppercase; padding: 1px 6px; border-radius: 4px; color: #fff; margin-right: 6px; }
+#findings { padding-left: 18px; }
+#findings li { margin: 3px 0; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 14px; }
+.grid label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+#preview { max-width: 100%; border: 1px solid var(--line); border-radius: 4px; margin-top: 10px; }
+.order button { border: none; background: none; cursor: pointer; font-size: 14px; color: var(--accent); }
+footer { text-align: center; padding: 20px; }

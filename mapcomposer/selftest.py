@@ -94,7 +94,26 @@ def run(report_path=None):
                            out_base=os.path.join(d, "area"), texts={"name": "x"}, write_png=False), log=lambda m: None)["plots"][0]["area"]
         lines.append(f"area: {area:.2f} (expected 400.00)")
         from .styles import load_themes as _lt
-        ok = good == len(T) + len(_lt()) + 1 and abs(area - 400.0) < 0.01 and len(T) >= 5
+        # shared core: quality check, describe, compose through the plain-Python entry point
+        from . import core
+        sc = core.open_data(d)
+        lines.append("quality: " + sc["quality"]["summary"])
+        info = core.describe(sc)
+        r = core.make_map(sc, core.MapRequest(template="site_plan", png_dpi=60), os.path.join(d, "core_map"), write_pdf=False)
+        core_ok = (bool(info["layers"]) and sc["quality"]["counts"]["error"] == 0 and os.path.getsize(r["outputs"][0]) > 5000)
+        lines.append(f"core: {len(info['layers'])} layers, suggested {info['suggested'][:2]}, map ok={core_ok}")
+        # large files: COG conversion and simplified drawing of a heavy layer
+        from .largefiles import make_cog, is_cog_like, for_display
+        os.makedirs(os.path.join(d, "cog"), exist_ok=True)
+        cog = make_cog(os.path.join(d, "test_mosaic.tif"), os.path.join(d, "cog", "mosaic_cog.tif"))
+        from shapely.geometry import Polygon
+        import math as _m
+        ring = [(x0 + 500 + 400 * _m.cos(t / 150000 * 6.283), y0 - 500 + 400 * _m.sin(t / 150000 * 6.283)) for t in range(150000)]
+        heavy = gpd.GeoDataFrame(geometry=[Polygon(ring)], crs=U)
+        light = for_display(heavy, box(x0, y0 - 1000, x0 + 1000, y0), tol=0.5)
+        big_ok = is_cog_like(cog) and len(light.geometry.iloc[0].exterior.coords) < 10000
+        lines.append(f"large files: cog={is_cog_like(cog)}, heavy layer simplified for drawing={big_ok}")
+        ok = (good == len(T) + len(_lt()) + 1 and abs(area - 400.0) < 0.01 and len(T) >= 5 and core_ok and big_ok)
     except Exception:
         lines.append(traceback.format_exc())
     lines.append("SELFTEST " + ("PASSED" if ok else "FAILED"))

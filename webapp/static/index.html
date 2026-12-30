@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MapComposer · test site</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">Map<b>Composer</b> <span class="tag">test site</span></div>
+  <div class="hint">Data in, a print-ready map out. Nothing leaves this server, and uploads are deleted after a few hours.</div>
+</header>
+
+<main>
+  <!-- 1. data -->
+  <section class="step" id="step-data">
+    <h2><span class="num">1</span> Bring your data</h2>
+    <div id="drop" class="drop">
+      <p><b>Drop files or a zip here</b>, or</p>
+      <div class="row">
+        <label class="btn">Pick files<input type="file" id="pick-files" multiple hidden></label>
+        <label class="btn">Pick a folder<input type="file" id="pick-folder" webkitdirectory multiple hidden></label>
+      </div>
+      <p class="small">Shapefiles need their .shp, .shx, .dbf and .prj together (a zip or a folder is easiest).
+        Upload limit: <span id="max-mb">?</span> MB.</p>
+    </div>
+    <div class="row">
+      <span class="small">No data handy?</span>
+      <select id="sample"></select>
+      <button class="btn" id="load-sample">Try a sample</button>
+    </div>
+    <div class="row" id="link-row">
+      <input type="url" id="link" placeholder="https://.../my_ortho_cog.tif  (a Cloud Optimized GeoTIFF link)">
+      <button class="btn" id="add-link">Add raster by link</button>
+    </div>
+    <p class="small" id="link-hint">A link skips the upload limit: only the part of the image on your map is read.</p>
+    <div id="busy" class="busy" hidden>Working…</div>
+    <div id="error" class="error" hidden></div>
+  </section>
+
+  <!-- 2. check -->
+  <section class="step" id="step-check" hidden>
+    <h2><span class="num">2</span> Check it</h2>
+    <p id="quality-summary" class="summary"></p>
+    <div class="row filters">
+      <span class="small">Show:</span>
+      <button class="chip on" data-filter="all">All</button>
+      <button class="chip" data-filter="raster">Rasters</button>
+      <button class="chip" data-filter="vector">Vectors</button>
+    </div>
+    <div class="table-wrap">
+      <table id="layers">
+        <thead><tr>
+          <th></th><th>Layer</th><th>What it is</th><th>Role on the map</th>
+          <th>Colour by</th><th>Classes</th><th>Label with</th><th>Order</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <details id="quality" open>
+      <summary>Quality check details</summary>
+      <ul id="findings"></ul>
+    </details>
+    <ul id="warnings" class="small"></ul>
+  </section>
+
+  <!-- 3. compose -->
+  <section class="step" id="step-compose" hidden>
+    <h2><span class="num">3</span> Compose</h2>
+    <div class="grid">
+      <label>Map type <select id="template"></select></label>
+      <label>Style <select id="theme"></select></label>
+      <label>Title <input id="title" placeholder="(map type default)"></label>
+      <label>Subtitle <input id="subtitle" placeholder="(map type default)"></label>
+      <label>Place / map name <input id="name"></label>
+      <label>Prepared by <input id="prepared_by"></label>
+      <label>Data source <input id="source" placeholder="e.g. Survey of India, UAV survey Dec 2026"></label>
+      <label>Paper <select id="paper"></select></label>
+      <label>Orientation <select id="orientation"><option value="">(map type default)</option>
+        <option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
+      <label>Scale <input id="scale" placeholder="Auto, or 1:5000"></label>
+      <label>Layer order <select id="layer_order"><option value="role">By role (recommended)</option>
+        <option value="table">As in the table (top row on top)</option></select></label>
+      <label>PNG quality <select id="png_dpi"></select></label>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="preview-btn">Preview</button>
+      <button class="btn" id="export-btn">Make PDF + PNG</button>
+    </div>
+  </section>
+
+  <!-- 4. result -->
+  <section class="step" id="step-result" hidden>
+    <h2><span class="num">4</span> Your map</h2>
+    <div id="downloads" class="row"></div>
+    <ul id="map-notes" class="small"></ul>
+    <img id="preview" alt="Map preview">
+  </section>
+</main>
+
+<footer class="small">MapComposer <span id="version"></span> · Nagaland GIS &amp; Remote Sensing Centre, Kohima</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

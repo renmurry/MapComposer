@@ -1,5 +1,6 @@
 """Map composer: draws one map sheet from a template, a theme, rasters and vectors."""
 import math
+import os
 import re
 import textwrap
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ from .geom import SQFT, straighten, explode_polys, ring_edges
 from .styles import load_styles, class_colors, is_lulc_values, pretty, match_rule, load_themes, load_fonts
 from .place import place_line, fill_text
 from . import classify as cl
+from .largefiles import for_display
 
 PAPERS = {"A3": (420.0, 297.0), "A4": (297.0, 210.0), "A2": (594.0, 420.0), "A1": (841.0, 594.0)}
 NICE_SCALES = [50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000,
@@ -316,6 +318,8 @@ def _compose(job, th, preview, log):
     ax = pg.axes(mx0, my0, mw, mh)
     ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3]); ax.set_aspect("equal")
     max_px = int(pmw / 25.4 * (110 if preview else max(job.png_dpi, 250)))
+    if os.environ.get("MAPCOMPOSER_MAX_PX"):          # small servers: cap image detail to save memory
+        max_px = min(max_px, int(os.environ["MAPCOMPOSER_MAX_PX"]))
     legend, notes_extra = [], []
     ctx_draw = dict(th=th, st=st, S=S, mpp=mpp, pg=pg, T=T, frame=frame)
 
@@ -377,6 +381,7 @@ def _compose(job, th, preview, log):
         g_i = g_full
         if clip_geom is not None and vectors[i]["role"] == "Thematic":
             g_i = g_i.clip(clip_geom)
+        g_i = for_display(g_i, frame, tol=mpp * 0.1)        # heavy layers: trimmed + simplified for drawing only
         _draw_vector(ax, vectors[i], g_i, g_full, legend, ctx_draw, zbase=3 + z * 0.5)
 
     # ---------------- boundaries ----------------
@@ -517,7 +522,7 @@ def _compose(job, th, preview, log):
         pg.fig.savefig(out, dpi=90, metadata={"Software": "MapComposer"}, facecolor=fc); rep["outputs"].append(out)
     else:
         if job.write_pdf:
-            pg.fig.savefig(job.out_base + ".pdf", dpi=300, metadata=meta, facecolor=fc); rep["outputs"].append(job.out_base + ".pdf")
+            pg.fig.savefig(job.out_base + ".pdf", dpi=int(os.environ.get("MAPCOMPOSER_PDF_DPI", "300")), metadata=meta, facecolor=fc); rep["outputs"].append(job.out_base + ".pdf")
         if job.write_png:
             pg.fig.savefig(job.out_base + ".png", dpi=job.png_dpi, metadata={"Software": "MapComposer"}, facecolor=fc)
             rep["outputs"].append(job.out_base + ".png")

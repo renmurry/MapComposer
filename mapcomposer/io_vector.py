@@ -30,11 +30,16 @@ class VLayer:
         self.note = note
         if gdf is None:
             gdf = pyogrio.read_dataframe(path, layer=layer)
+        # what was found and fixed while reading - the quality check reports it
+        self.read_count = len(gdf)
         gdf = gdf[gdf.geometry.notna() & ~gdf.geometry.is_empty].copy()
+        self.dropped_empty = self.read_count - len(gdf)
+        self.fixed_invalid = 0
         if len(gdf):
             gdf["geometry"] = force_2d(gdf.geometry.values)
             bad = ~gdf.geometry.is_valid
             if bad.any():
+                self.fixed_invalid = int(bad.sum())
                 gdf.loc[bad, "geometry"] = make_valid(gdf.geometry[bad].values)
         self.gdf = gdf.reset_index(drop=True)
         self.crs = gdf.crs

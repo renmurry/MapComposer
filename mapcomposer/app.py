@@ -22,6 +22,7 @@ from .place import PlaceIndex
 from .paths import ensure_user_copies, user_dir
 from .batch import run_batch, plan, safe_name
 from .styles import load_themes
+from .quality import check_scan, report_text
 
 CLASSIFY = [("Auto", "auto"), ("Categories", "categories"), ("Natural breaks", "jenks"), ("Quantile", "quantile"),
             ("Equal interval", "equal")]
@@ -427,6 +428,10 @@ class MainWindow(QMainWindow):
         self.log(f"Scanned: {len(sc['rasters'])} raster(s), {len(sc['vectors'])} vector layer(s)")
         for w in sc["warnings"]:
             self.log("  note: " + w)
+        try:
+            self.log(report_text(check_scan(sc)))
+        except Exception as e:
+            self.log(f"  quality check skipped: {e}")
 
     def _fill_vtable(self):
         rel = self._rel

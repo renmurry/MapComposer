@@ -52,6 +52,9 @@ block to make your own.
 - Recognised fields are styled automatically: road type (NH, SH, AH, district, village…), LULC class names,
   stream order.
 - Data in lat/long (KML, GeoJSON, CSV) is placed in the correct UTM zone automatically.
+- **Areas and lengths are true.** A layer's own projection is used only when it measures true at that place (within 1%).
+  Web Mercator, the projection of Google-style web maps, stretches lengths around Kohima by 11% and areas by 24%, so data
+  in it is measured and drawn in UTM instead. The data check says so. A map of a very wide area warns about its edges.
 - **Place awareness**: point *Place awareness* at a folder of reference boundaries named by level
   (`state…`, `district…`, `block…`, `circle…`, `village…`, `ward…`). The map centre is looked up to fill
   `{district}`, `{village}`, `{ward}`, `{place_line}` in titles, and the locator shows the district map.
@@ -97,7 +100,9 @@ Plain Python, no window, no web framework. It is what the Windows tool, batch mo
 |---|---|---|
 | Reading | `io_vector.py`, `io_raster.py`, `detect.py` | Open almost any GIS file, guess what each layer is |
 | Quality check | `quality.py` | Look at every layer before composing and say what is fine, odd or broken |
-| Big files | `largefiles.py` | Read big rasters a bit at a time, lighten heavy vector layers for drawing |
+| Projection | `projection.py` | Pick a map projection that measures true, and tell how much others stretch |
+| Big files | `largefiles.py`, `drawing.py` | Read big rasters a bit at a time, draw images in strips and big layers as joined shapes |
+| Choices | `choices.py` | Roles, paper sizes, positioning notes, map types: what a user can pick |
 | Layout | `compose.py`, `templates.py`, `styles.py` | Title, legend, north arrow, scale bar, grid, locator, credits, symbology, paper size |
 | One way in | `core.py` | A few simple calls that wrap all of the above |
 
@@ -136,8 +141,7 @@ All of its look lives in one file, `webapp/static/style.css`.
 
 **What you can do on it**
 
-1. **Bring your data**: *Add files* (or drop them on the sheet), *Add folder*, *Add link* for a Cloud Optimized
-   GeoTIFF, or *Sample* to try it in two clicks.
+1. **Bring your data**: *Add files* (or drop them on the sheet), *Add folder*, or *Sample* to try it in two clicks.
 2. **Pick from a folder**: *Add folder* / *Choose folder* shows the folder as a tree you can open and close, with each
    file's size and last-modified date. Map files are ticked for you; untick what you don't want and press
    *Add ticked files*. Nothing is uploaded before that. The pieces that travel together go along by themselves
@@ -149,8 +153,33 @@ All of its look lives in one file, `webapp/static/style.css`.
    combination; change the drawing order with ▲▼. Map types that **fit your data** come first in the list (a DEM brings
    *Terrain*, wards bring *Admin / ward map*, roads and rivers bring *Network*, a classified raster brings
    *Thematic*), and the others stay one click away. Set title, style, page size, orientation and scale; the
-   preview redraws itself.
+   preview redraws itself. On a *Site plan*, say how positions were surveyed (not stated, drone GNSS, RTK/PPK, ground
+   control points) and it is printed in the notes. "Prepared by" is empty until you fill it in.
 5. **Export**: a print-ready PDF and PNG to download.
+
+If others are making maps at the same moment, the page shows your place in the line.
+
+**How it stays up.** The web server itself never opens a GIS file. It keeps a line of jobs and hands them, one at a time,
+to a worker process with a memory cap and a time limit:
+
+```
+browser  ->  web server (uploads, line, downloads)  ->  worker (reads data, checks it, draws the map)
+             webapp/server.py, engine.py                webapp/jobs.py
+```
+
+A map that is too big, too slow or broken stops only the worker. The visitor gets a plain message, and the next job gets a
+fresh worker. When the site moves to a different visitor's data, the worker is replaced as well, so memory never piles up.
+
+**What strangers can and cannot do**
+
+- Only file formats that carry their own data are read (`webapp/lockdown.py`). VRT, web-service descriptions and similar
+  files that point somewhere else are refused, also when they are renamed, and so is a GeoPackage with a trapdoor table.
+  NetCDF, HDF5 and SpatiaLite files are for the Windows tool.
+- The file reader's network access points at a dead end. *Add link* is off; turn it on
+  (`MAPCOMPOSER_ALLOW_LINKS=1`) only on a private network with people you trust.
+- Uploads have a size, file, pixel and feature limit, and so do zips when unpacked. Everything is deleted after a few hours.
+- Each upload has a long random address. There are no accounts and no passwords on the server. Do not put secrets in its
+  settings, and do not upload data that is not allowed to leave the office.
 
 **Run it on your own PC** (Windows, in a terminal opened in the repo folder):
 
@@ -170,11 +199,22 @@ To let colleagues on the office network use it, start it with `set HOST=0.0.0.0`
 | Setting | Default | What it does |
 |---|---|---|
 | `MAPCOMPOSER_MAX_UPLOAD_MB` | 100 | Biggest upload accepted at once |
+| `MAPCOMPOSER_MAX_FILES` | 1000 | Most files in one upload or zip |
+| `MAPCOMPOSER_MAX_MPX` | 400 | Biggest raster, in million pixels |
+| `MAPCOMPOSER_MAX_FEATURES` | 300000 | Most features in one vector file |
 | `MAPCOMPOSER_KEEP_HOURS` | 6 | Uploads and maps older than this are deleted |
+| `MAPCOMPOSER_DISK_MB` | 4000 | Disk space for all uploads together; the oldest idle ones go first |
+| `MAPCOMPOSER_JOB_MB` | no cap | Memory one map may use on top of the program itself (Linux) |
+| `MAPCOMPOSER_JOB_SECONDS` | 300 | Longest time for one job |
+| `MAPCOMPOSER_MAX_QUEUE` | 12 | Jobs waiting in line before new ones are turned away |
+| `MAPCOMPOSER_MAX_PER_VISITOR` | 4 | Jobs one visitor can have in the line |
+| `MAPCOMPOSER_UPLOADS_PER_10_MIN` | 30 | Uploads per visitor in 10 minutes |
+| `MAPCOMPOSER_CLIENT_IP_HEADER` | none | Header in which the host passes the visitor's address (Render: `CF-Connecting-IP`) |
+| `MAPCOMPOSER_CREDIT` | empty | Text to fill in at "Prepared by" |
 | `MAPCOMPOSER_PAPERS` | all | Paper sizes offered, e.g. `A4,A3` on a small server |
 | `MAPCOMPOSER_MAX_DPI` | 300 | Highest PNG quality offered |
-| `MAPCOMPOSER_PDF_DPI` | 300 | Detail of images inside the PDF; 200 saves a lot of memory |
-| `MAPCOMPOSER_ALLOW_LINKS` | on | `0` turns off adding rasters by link |
+| `MAPCOMPOSER_PDF_DPI` | 300 | Detail of images inside the PDF; 200 saves memory |
+| `MAPCOMPOSER_ALLOW_LINKS` | off | `1` turns on adding rasters by link (private networks only) |
 | `MAPCOMPOSER_WORKDIR` | temp folder | Where uploads and maps are kept |
 
 The `Dockerfile` packs the site for any host that runs Docker, already set for a small free server
@@ -191,7 +231,7 @@ thing, read only what the map needs.**
 - This is fastest with a **Cloud Optimized GeoTIFF (COG)**: a GeoTIFF cut into tiles that carries smaller copies of
   itself (overviews). Reading one corner at low detail then touches a tiny part of the file.
 - The quality check flags rasters over 50 MB that are not cloud optimised.
-- The website adds overviews to big uploaded GeoTIFFs by itself, once, so every later preview is quick.
+- The website adds overviews to uploaded GeoTIFFs over 12 million pixels by itself, once, so every later preview is quick.
 - Make a COG yourself, either way:
   ```
   gdal_translate -of COG -co COMPRESS=DEFLATE ortho.tif ortho_cog.tif
@@ -199,11 +239,8 @@ thing, read only what the map needs.**
   ```
   For a classified raster use `make_cog('lulc.tif', classified=True)` so class values stay exact.
 
-**Getting past the upload limit, for free: paste a link.** Put a COG anywhere that serves files over https
-(your own web space, a public bucket, an open-data portal) and paste its link in step 1. The site streams in
-only the bit on your map. Try it with a public Copernicus 90 m DEM tile:
-`https://copernicus-dem-90m.s3.amazonaws.com/Copernicus_DSM_COG_30_N25_00_E094_00_DEM/Copernicus_DSM_COG_30_N25_00_E094_00_DEM.tif`
-(the Kohima area: a couple of seconds to add on a good connection, and the file is never downloaded whole).
+**Drawing.** Images are drawn in thin strips and layers with many shapes as joined paths. An A3 sheet with an ortho needs
+about 180 MB on top of the program instead of 630 MB, and 20,000 buildings take about a second instead of fifteen.
 
 **Big vectors (thousands of buildings, detailed boundaries)**
 
@@ -226,14 +263,24 @@ terrain). Sources and licences: [samples/SOURCES.md](samples/SOURCES.md).
 ## Tests
 
 ```
-pip install -r requirements-web.txt pytest
+pip install -r requirements-web.txt -r requirements-test.txt
 python -m pytest tests
 python MapComposer.py --selftest report.txt
 ```
 
-The tests compose every sample, feed the quality check broken data on purpose (a bow-tie polygon, a raster
-with no coordinate system, UTM numbers pretending to be lat/long), and poke the website: uploads, zips with
-sneaky paths, the size cap, and links to private addresses, which it refuses.
+| File | What it proves |
+|---|---|
+| `test_measure.py` | A 100 x 100 m plot is 10,000 m² in seven coordinate systems; state areas match the globe; UTM numbers pretending to be lat/long are caught |
+| `test_drawing.py` | Failed maps leave nothing in memory; big sheets stay small; strips and joined shapes look like the originals |
+| `test_core.py` | Every sample composes; broken data (a bow-tie polygon, a raster with no coordinate system) is found |
+| `test_lockdown.py` | Disguised files, trapdoor GeoPackages, zip tricks and private addresses get nowhere |
+| `test_engine.py` | The line is fair; a job that is too big, too slow or killed fails alone |
+| `test_web.py` | Uploads, limits, wrong input, clean-up |
+| `test_page.py` | The page in a real browser, from upload to PDF (needs Playwright) |
+| `test_app.py` | The Windows tool clicked through: scan, preview, generate, batch (needs PySide6) |
+
+`.github/workflows/tests.yml` runs all of them on every push, on Linux and Windows, and also starts the site in a box with
+512 MB of memory and makes two big sheets at once (`tests/small_server.py`).
 
 ## Putting it online (Render, free plan)
 
@@ -255,7 +302,11 @@ Steps (the account and the clicks are yours):
 6. Click **Deploy Blueprint** and wait until Render says the service is live.
 7. Open the `onrender.com` link Render shows. That is the live test site.
 
-After that, every push to `web-core-preview` updates the site by itself.
+After that, a push to `web-core-preview` updates the site by itself, but only when all tests on GitHub have passed
+(`autoDeployTrigger: checksPass`). A failed test leaves the old version running.
+
+Render only bills for extra bandwidth when a payment method is saved. Without one it pauses the site until the next month,
+so to be sure nothing is ever charged, do not add a card.
 
 ## Advanced options (planned, not built yet)
 

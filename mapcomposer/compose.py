@@ -30,6 +30,7 @@ from .largefiles import for_display
 from .drawing import (show_rgba, stretch_to_bytes, with_alpha, ramp_to_rgba, fill_polygons, outline_polygons,
                       draw_lines, draw_overview, relief_rgba, point_xy, MANY_SHAPES)
 from .projection import pick_map_crs, stretch, to_lonlat, MAX_STRETCH
+from . import layouts as lay
 
 NICE_SCALES = [50, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000,
                7500, 10000, 12500, 15000, 20000, 25000, 30000, 40000, 50000, 75000, 100000, 150000, 200000,
@@ -56,6 +57,8 @@ class Job:
     straighten_tol: float = 0.15
     contours: bool = None
     contour_interval: float = 0
+    layout: str = ""                   # one of layouts.LAYOUTS; empty = the original fixed panel
+    edits: dict = field(default_factory=dict)   # the user's changes on top of the layout, see layouts.py
     layer_order: str = "role"          # role | table (vector list order: first = on top)
     png_dpi: int = 300
     write_pdf: bool = True
@@ -175,7 +178,8 @@ def _themed(job, th, preview, log):
     with plt.rc_context({"text.parse_math": False,          # "$" in a title or a label is just a dollar sign
                          "font.family": [th.get("font", "DejaVu Sans"), "DejaVu Sans"],
                          "axes.edgecolor": th["map_edge"], "xtick.color": th["muted"], "ytick.color": th["muted"],
-                         "xtick.labelcolor": th["muted"], "ytick.labelcolor": th["muted"]}):
+                         "xtick.labelcolor": th["muted"], "ytick.labelcolor": th["muted"],
+                         **({"text.hinting": "none"} if job.layout else {})}):
         return _compose(job, th, preview, log)
 
 
@@ -257,33 +261,59 @@ def _compose(job, th, preview, log):
     maxx = max(b[2] for b in geoms_b); maxy = max(b[3] for b in geoms_b)
     bw, bh = max(maxx - minx, 1.0), max(maxy - miny, 1.0)
 
+    # ---------------- place context ----------------
+    center_pt = (aoi.centroid if aoi is not None else Point((minx + maxx) / 2, (miny + maxy) / 2))
+    places = {}
+    if job.place_index:
+        try:
+            places = job.place_index.lookup(center_pt, crs)
+        except Exception as e:
+            warn.append(f"Place lookup failed: {e}")
+    rep["places"] = places
+    vals = dict(places)
+    vals.update(name=job.texts.get("name", ""), place_line=place_line(places))
+    title = fill_text(job.texts.get("title") or T["text"]["title"], vals) or job.texts.get("name", "Map")
+    subtitle = fill_text(job.texts.get("subtitle") if job.texts.get("subtitle") is not None else T["text"]["subtitle"], vals)
+    rep["title"] = title
+
     # ---------------- page ----------------
     paper = job.paper or T["page"]["paper"]
     orient = job.orientation or T["page"]["orientation"]
     pg = Page(paper, orient, th)
     S = pg.S
-    pg.rect(5, 5, pg.W - 10, pg.H - 10, lw=(1.6 if th.get("frame_double") else 0.8) * S, ec=th["frame"])
-    if th.get("frame_double"):
-        pg.rect(6.5, 6.5, pg.W - 13, pg.H - 13, lw=0.5 * S, ec=th["frame"])
-    if orient == "landscape":
-        mx0, my0, mw, mh = 20, 17, pg.W - 141, pg.H - 31
-        columns = [(pg.W - 114, 8, 104, pg.H - 22)]
-        panel = [T["panel"]]
+    plan, columns, panel, grid_on = None, None, None, True
+    margin = ex.get("margin_mm", 18)
+    if job.layout:
+        plan = lay.start(job, th, pg, title, subtitle, vals, plots, vectors, gdfs, rasters, crs, (minx, miny, maxx, maxy))
+        lay.draw_page(pg, plan)
+        mx0, my0, mw, mh = plan.final_map()
+        th, grid_on = plan.map_theme(), plan.map_opt("grid")
+        shapes = lay.extent_shapes(ex, vectors, gdfs, rasters, raster_bounds, aoi, (minx, miny, maxx, maxy))
+        denom, cx, cy, need = lay.place_data(plan, (minx, miny, maxx, maxy), shapes,
+                                             margin if plan.margin is None else min(plan.margin, margin), job.scale)
+        pmw, pmh = mw * S, mh * S
     else:
-        mx0, my0, mw, mh = 20, 140, pg.W - 35, pg.H - 154
-        cw = (mw - 6) / 3
-        columns = [(mx0 + i * (cw + 3), 8, cw, 124) for i in range(3)]
-        panel = T["panel_portrait"]
-    pmw, pmh = mw * S, mh * S
-    margin = ex.get("margin_mm", 18) * S
-    need = max(bw / ((pmw - 2 * margin) / 1000), bh / ((pmh - 2 * margin) / 1000), 1)
-    denom = job.scale or next((s for s in NICE_SCALES if s >= need), int(math.ceil(need / 1e5) * 1e5))
+        pg.rect(5, 5, pg.W - 10, pg.H - 10, lw=(1.6 if th.get("frame_double") else 0.8) * S, ec=th["frame"])
+        if th.get("frame_double"):
+            pg.rect(6.5, 6.5, pg.W - 13, pg.H - 13, lw=0.5 * S, ec=th["frame"])
+        if orient == "landscape":
+            mx0, my0, mw, mh = 20, 17, pg.W - 141, pg.H - 31
+            columns = [(pg.W - 114, 8, 104, pg.H - 22)]
+            panel = [T["panel"]]
+        else:
+            mx0, my0, mw, mh = 20, 140, pg.W - 35, pg.H - 154
+            cw = (mw - 6) / 3
+            columns = [(mx0 + i * (cw + 3), 8, cw, 124) for i in range(3)]
+            panel = T["panel_portrait"]
+        pmw, pmh = mw * S, mh * S
+        need = max(bw / ((pmw - 2 * margin * S) / 1000), bh / ((pmh - 2 * margin * S) / 1000), 1)
+        denom = job.scale or next((s for s in NICE_SCALES if s >= need), int(math.ceil(need / 1e5) * 1e5))
+        cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
     if job.scale and job.scale < need:
         warn.append(f"Scale 1:{job.scale:,} is too large to fit everything; about 1:{int(need):,} or smaller would fit")
     rep["scale"] = denom
     mpp = denom / 1000.0
     gw, gh = pmw * mpp, pmh * mpp
-    cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
     ext = (cx - gw / 2, cx + gw / 2, cy - gh / 2, cy + gh / 2)
     frame = box(ext[0], ext[2], ext[1], ext[3])
 
@@ -417,29 +447,17 @@ def _compose(job, th, preview, log):
     ax.set_xlim(ext[0], ext[1]); ax.set_ylim(ext[2], ext[3]); ax.set_aspect("equal")
     ax.set_xlabel(""); ax.set_ylabel("")
     gcol = th["grid_plain"] if plain else th["grid_image"]
-    if T["grid"] == "latlon":
+    if not grid_on:
+        ax.set_xticks([]); ax.set_yticks([])
+    elif T["grid"] == "latlon":
         _graticule(ax, crs, ext, pg, gcol)
     elif T["grid"] == "utm":
         _utm_grid(ax, ext, gw, mpp, pg, gcol)
     else:
         ax.set_xticks([]); ax.set_yticks([])
     for sp in ax.spines.values():
-        sp.set_linewidth(1.2 * S); sp.set_edgecolor(th["map_edge"])
-
-    # ---------------- place context ----------------
-    center_pt = (aoi.centroid if aoi is not None else Point(cx, cy))
-    places = {}
-    if job.place_index:
-        try:
-            places = job.place_index.lookup(center_pt, crs)
-        except Exception as e:
-            warn.append(f"Place lookup failed: {e}")
-    rep["places"] = places
-    vals = dict(places)
-    vals.update(name=job.texts.get("name", ""), place_line=place_line(places))
-    title = fill_text(job.texts.get("title") or T["text"]["title"], vals) or job.texts.get("name", "Map")
-    subtitle = fill_text(job.texts.get("subtitle") if job.texts.get("subtitle") is not None else T["text"]["subtitle"], vals)
-    rep["title"] = title
+        sp.set_linewidth((plan.map_look["line"] if plan else 1.2) * S); sp.set_edgecolor(th["map_edge"])
+        sp.set_visible(plan is None or bool(plan.map_opt("border")))
 
     # ---------------- stats ----------------
     stats_title, rows = _stats(T["stats"], plots, rep, vectors, gdfs, rasters, crs, aoi, frame, st, warn)
@@ -491,7 +509,12 @@ def _compose(job, th, preview, log):
                mpp=mpp, ext=ext, gw=gw, gh=gh, crs=crs, rasters=rasters, basemap=basemap, imagery=imagery,
                place_index=job.place_index, center_pt=center_pt, aoi=aoi, preview=preview, places=places,
                vectors=vectors, gdfs=gdfs, date=job.map_date)
-    _draw_panel(ctx, columns, panel)
+    if plan:
+        rep["elements"], more = lay.finish(ctx, plan, _legend_handles(ctx), shapes)
+        rep["layout"] = job.layout
+        warn += more
+    else:
+        _draw_panel(ctx, columns, panel)
 
     # ---------------- save ----------------
     meta = {"Title": title, "Author": job.texts.get("prepared_by") or None, "Creator": "MapComposer", "Producer": "MapComposer"}
@@ -1235,11 +1258,18 @@ def _locator_possible(ctx):
 
 
 def _p_locator(ctx, x0, y0, w, h):
-    pg, S, th = ctx["pg"], ctx["S"], ctx["th"]
+    pg, th = ctx["pg"], ctx["th"]
+    _box(ctx, x0, y0, w, h, "LOCATION")
+    first = _locator_into(ctx, pg.axes(x0 + 3, y0 + 2, w - 6, h - 10))
+    if first:
+        pg.text(x0 + w - 3, y0 + h - 4.5, first, 7, ha="right", va="center", color=th["muted"])
+
+
+def _locator_into(ctx, iax):
+    """Draw the small location map into the given axes. Returns the name of the place it shows, if known."""
+    S, th = ctx["S"], ctx["th"]
     ext, gw, gh = ctx["ext"], ctx["gw"], ctx["gh"]
     mode = ctx["_loc"][0]
-    _box(ctx, x0, y0, w, h, "LOCATION")
-    iax = pg.axes(x0 + 3, y0 + 2, w - 6, h - 10)
     iax.set_xticks([]); iax.set_yticks([]); iax.set_aspect("equal")
     iax.set_facecolor(th["panel_bg"])
     for sp in iax.spines.values():
@@ -1257,13 +1287,9 @@ def _p_locator(ctx, x0, y0, w, h):
             iax.add_patch(rect)
         p = ctx["center_pt"]
         iax.scatter([p.x], [p.y], s=40 * S * S, marker="s", c=bc, edgecolors="white", linewidths=0.8 * S, zorder=11)
-        lvl = ctx["places"]
-        if lvl:
-            first = next((lvl[k] for k in ("district", "block", "circle", "village", "town") if k in lvl), "")
-            if first:
-                pg.text(x0 + w - 3, y0 + h - 4.5, first, 7, ha="right", va="center", color=th["muted"])
         iax.set_xlabel(""); iax.set_ylabel("")
-        return
+        lvl = ctx["places"] or {}
+        return next((lvl[k] for k in ("district", "block", "circle", "village", "town") if k in lvl), "")
     if mode == "raster":
         rl = ctx["_loc"][1]
         b = transform_bounds(rl.crs.to_wkt(), ctx["crs"].to_wkt(), *rl.bounds) if rl.crs else rl.bounds
@@ -1287,9 +1313,10 @@ def _p_locator(ctx, x0, y0, w, h):
         iax.set_xlim(min(b[0], ext[0]), max(b[2], ext[1])); iax.set_ylim(min(b[1], ext[2]), max(b[3], ext[3]))
     if ctx["aoi"] is not None:
         a = ctx["aoi"]
+        big = a.area > 0.08 * abs(np.diff(iax.get_xlim())[0] * np.diff(iax.get_ylim())[0])   # a large area: tint, not a red blot
         for poly in (a.geoms if hasattr(a, "geoms") else [a]):
             xs, ys = poly.exterior.xy
-            iax.add_patch(MPoly(np.c_[xs, ys], closed=True, fc=bc, ec=bc, lw=1 * S, alpha=0.85, zorder=9))
+            iax.add_patch(MPoly(np.c_[xs, ys], closed=True, fc=(*to_rgb(bc), 0.18 if big else 0.85), ec=bc, lw=1 * S, zorder=9))
     iax.add_patch(rect)
     iax.set_xlabel(""); iax.set_ylabel("")
 

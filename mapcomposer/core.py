@@ -23,6 +23,7 @@ from .choices import (options, CREDIT, ORIENTATIONS, CLASSIFY, PAPERS, POSITIONI
 from .templates import load_templates, suggest
 from .compose import compose, Job
 from .styles import load_themes
+from . import layouts as lay
 from .quality import check_scan, report_text
 from .largefiles import file_size_mb
 
@@ -144,7 +145,7 @@ def describe(sc):
             quality=q["layers"].get(lyr.name, "ok")))
     ranked = suggest(load_templates(), context(sc))
     return dict(name=sc["name"], layers=layers, warnings=list(sc["warnings"]), quality=q,
-                suggested=[t["id"] for s, t in ranked if s > 0])
+                suggested=[t["id"] for s, t in ranked if s > 0], suggested_layouts=lay.suggest(sc))
 
 
 # ------------------------------------------------------------------------------------------- composing
@@ -152,7 +153,9 @@ def describe(sc):
 class MapRequest:
     """What the user decides. Empty strings / zero mean "use the map type's default"."""
     template: str = ""            # map type id, e.g. "admin_map"; empty = best suggestion
-    theme: str = "classic"
+    theme: str = "classic"        # empty = the colours that belong to the layout
+    layout: str = ""              # one of the ten in layouts.py, e.g. "big_title"; empty = the original fixed panel
+    edits: dict = field(default_factory=dict)   # what the user moved, resized, hid, reworded or restyled (see layouts.py)
     title: str = ""               # may use {name}, {district}, {ward}... (see the templates)
     subtitle: str = None          # None = template default, "" = no subtitle
     name: str = ""                # fills {name}; defaults to the folder name
@@ -188,8 +191,11 @@ def make_job(sc, req: MapRequest, out_base, write_pdf=True, write_png=True, plac
         raise ValueError(f"Paper must be one of {', '.join(PAPERS)}")
     if req.orientation and req.orientation not in ORIENTATIONS:
         raise ValueError("Orientation must be landscape or portrait")
-    if req.theme not in load_themes():
-        raise ValueError(f"Unknown theme '{req.theme}'")
+    if req.layout and req.layout not in lay.LAYOUTS:
+        raise ValueError(f"Unknown layout '{req.layout}'")
+    theme = req.theme or lay.default_theme(req.layout)
+    if theme not in load_themes():
+        raise ValueError(f"Unknown theme '{theme}'")
     if (req.positioning or "none") not in POSITIONING:
         raise ValueError(f"Positioning must be one of {', '.join(POSITIONING)}")
     if not 0 <= int(req.scale or 0) <= MAX_SCALE:
@@ -201,7 +207,8 @@ def make_job(sc, req: MapRequest, out_base, write_pdf=True, write_png=True, plac
     if req.date:
         texts["date"] = req.date
     vectors = sorted(sc["vectors"], key=lambda v: v.get("order", 0))
-    kw = dict(template=t, rasters=sc["rasters"], vectors=vectors, out_base=out_base, texts=texts, theme=req.theme,
+    kw = dict(template=t, rasters=sc["rasters"], vectors=vectors, out_base=out_base, texts=texts, theme=theme,
+              layout=req.layout, edits=req.edits or {},
               paper=req.paper, orientation=req.orientation, scale=int(req.scale or 0), layer_order=req.layer_order,
               contours=req.contours, contour_interval=req.contour_interval or 0, png_dpi=int(req.png_dpi),
               write_pdf=write_pdf, write_png=write_png, place_index=place_index)
@@ -215,4 +222,4 @@ def make_map(sc, req: MapRequest, out_base, write_pdf=True, write_png=True, prev
     job = make_job(sc, req, out_base, write_pdf, write_png, place_index)
     r = compose(job, preview=preview, log=log)
     return dict(outputs=r["outputs"], warnings=list(r["warnings"]), scale=r.get("scale"), crs=r.get("crs"),
-                theme=r.get("theme"), template=job.template["id"])
+                theme=r.get("theme"), template=job.template["id"], layout=req.layout, elements=r.get("elements", []))

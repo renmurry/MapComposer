@@ -284,7 +284,8 @@ python MapComposer.py --selftest report.txt
 
 ## Putting it online (Render, free plan)
 
-`render.yaml` in this branch tells Render how to run the site on its **free plan**. The free plan costs nothing,
+`render.yaml` in this branch tells Render how to run the site on its **free plan**, in the same box (`Dockerfile`) that the
+tests on GitHub start with 512 MB. The free plan costs nothing,
 with limits worth knowing:
 
 - 512 MB memory and 0.1 CPU, so maps draw more slowly than on your PC.

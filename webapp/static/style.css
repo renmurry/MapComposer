@@ -184,12 +184,12 @@ summary { cursor: pointer; font-size: 12px; font-weight: 600; }
 .edit-bar .btn { font-size: 12px; padding: 4px 10px; min-height: 28px; }
 .edit-bar svg { width: 14px; height: 14px; }
 .parts { position: absolute; inset: 0; }
-.part { position: absolute; border: 1px solid transparent; cursor: move; touch-action: none; background-repeat: no-repeat; }
+.part { position: absolute; border: 1px solid transparent; cursor: move; background-repeat: no-repeat; }
 .part.is-map:not(.sel) { cursor: default; }
 .part b { position: absolute; left: -1px; bottom: 100%; background: var(--accent); color: #fff; font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 3px 3px 0 0; white-space: nowrap; display: none; pointer-events: none; }
 .part.is-map b { bottom: auto; top: 0; }
 .part:hover, .part:focus-visible { border: 1px dashed var(--accent); outline: none; }
-.part.sel { border: 1.5px solid var(--accent); }
+.part.sel { border: 1.5px solid var(--accent); touch-action: none; }   /* on a phone: tap first, then drag; elsewhere a finger scrolls */
 .part:hover b, .part.sel b { display: block; }
 .part.moving { box-shadow: 0 4px 14px rgba(20, 30, 50, .3); z-index: 3; }
 .part.sel { z-index: 2; }

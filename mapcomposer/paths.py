@@ -12,8 +12,11 @@ def resource(*parts):
 
 
 def user_dir():
-    root = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
-    d = os.path.join(root, "MapComposer")
+    if os.environ.get("MAPCOMPOSER_HOME"):          # set by the web site, so it keeps its own copies
+        d = os.environ["MAPCOMPOSER_HOME"]
+    else:
+        root = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+        d = os.path.join(root, "MapComposer")
     os.makedirs(os.path.join(d, "templates"), exist_ok=True)
     return d
 

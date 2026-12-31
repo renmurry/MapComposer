@@ -1,0 +1,35 @@
+# Render Blueprint for the MapComposer website, on Render's free plan.
+# Free plan: 512 MB memory, 0.1 CPU, sleeps after 15 minutes without visitors,
+# uploads are wiped when it restarts. The settings below keep it inside that.
+services:
+  - type: web
+    name: mapcomposer
+    runtime: docker                      # builds the Dockerfile: the same box the tests on GitHub start with 512 MB
+    plan: free
+    region: singapore
+    branch: web-core-preview
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass        # a push goes live only after the tests on GitHub have passed
+    envVars:
+      - key: MAPCOMPOSER_MAX_UPLOAD_MB
+        value: "50"
+      - key: MAPCOMPOSER_PAPERS
+        value: "A4,A3"
+      - key: MAPCOMPOSER_MAX_DPI
+        value: "200"
+      - key: MAPCOMPOSER_PDF_DPI
+        value: "200"
+      - key: MAPCOMPOSER_KEEP_HOURS
+        value: "2"
+      - key: MAPCOMPOSER_JOB_MB          # memory one map may use on top of the program (about 130 MB)
+        value: "300"
+      - key: MAPCOMPOSER_JOB_SECONDS
+        value: "300"
+      - key: MAPCOMPOSER_MAX_MPX         # biggest raster, in million pixels
+        value: "200"
+      - key: MAPCOMPOSER_MAX_FEATURES
+        value: "100000"
+      - key: MAPCOMPOSER_DISK_MB
+        value: "1500"
+      - key: MAPCOMPOSER_CLIENT_IP_HEADER   # Render's edge sets this one itself, so a visitor cannot fake it
+        value: CF-Connecting-IP

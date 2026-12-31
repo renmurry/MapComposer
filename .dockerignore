@@ -1,0 +1,9 @@
+.git
+**/__pycache__
+build
+dist
+tests
+*.zip
+.pytest_cache
+.github
+.mplconfig
